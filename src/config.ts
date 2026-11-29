@@ -4,6 +4,7 @@ import helmet  from "helmet";
 import cors from "cors";
 import compression from "compression";
 import { requestMonitor } from "./core/health/system_monitor";
+import { writeGate } from "./middlewares/write_gate";
 
 export default (app : express.Express) => {
     app.disable("x-powered-by");
@@ -75,4 +76,6 @@ export default (app : express.Express) => {
         },
     }));
     app.use(helmet());
+    // Turno para enlazar cuentas (ver write_gate).
+    app.use(writeGate);
 }

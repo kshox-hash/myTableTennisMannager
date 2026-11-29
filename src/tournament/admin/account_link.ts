@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import DB from "../../db/db_configuration";
 import { ActivityLogRepository } from "../../activity/activity_log_repository";
+import { exclusively, GateBusyError } from "../../middlewares/write_gate";
 import { NotificationsRepository } from "../../notifications/notifications_repository";
 
 /**
@@ -37,17 +38,22 @@ async function presence(db: Db, tournamentId: string, userId: string): Promise<s
   return r.rows.map((x) => x.id_category);
 }
 
-/** La persona (o su pareja de dobles) tiene un partido en mesa ahora. */
-async function onTable(db: Db, userId: string): Promise<boolean> {
+/** Tiene un partido en mesa o con puntos anotados (solo o en pareja), o está arbitrando uno. */
+async function busyNow(db: Db, tournamentId: string, userId: string): Promise<boolean> {
   const r = await db.query(
-    `WITH p AS (SELECT $1::uuid AS id UNION SELECT id_user FROM doubles_teams WHERE $1::uuid IN (id_player_1, id_player_2))
-     SELECT 1 FROM group_matches WHERE table_number IS NOT NULL AND status = 'scheduled'
-        AND (player1_id IN (SELECT id FROM p) OR player2_id IN (SELECT id FROM p))
-     UNION ALL
-     SELECT 1 FROM bracket_matches WHERE table_number IS NOT NULL AND status IN ('pending', 'ready')
-        AND (player1_id IN (SELECT id FROM p) OR player2_id IN (SELECT id FROM p))
-     LIMIT 1`,
-    [userId]
+    `WITH p AS (SELECT $1::uuid AS id UNION SELECT id_user FROM doubles_teams WHERE $1::uuid IN (id_player_1, id_player_2)),
+     m AS (
+       SELECT player1_id, player2_id, referee_id, table_number, set_scores FROM group_matches
+        WHERE id_tournament = $2 AND status NOT IN ('played', 'walkover')
+       UNION ALL
+       SELECT player1_id, player2_id, referee_id, table_number, set_scores FROM bracket_matches
+        WHERE id_tournament = $2 AND status NOT IN ('played', 'walkover', 'bye'))
+     SELECT 1 FROM m
+      WHERE (table_number IS NOT NULL AND referee_id = $1::uuid)
+         OR ((table_number IS NOT NULL OR set_scores IS NOT NULL)
+             AND (player1_id IN (SELECT id FROM p) OR player2_id IN (SELECT id FROM p)))
+      LIMIT 1`,
+    [userId, tournamentId]
   );
   return (r.rowCount ?? 0) > 0;
 }
@@ -64,7 +70,7 @@ export type LinkPlan = {
 type PersonRow = { id_user: string; email: string; first_name: string | null; last_name: string | null; id_club: string | null; club_name: string | null };
 
 /** Revisa que se pueda enlazar y devuelve a quién con quién (no cambia nada). */
-export async function planLink(db: Db, tournamentId: string, walkinId: string, rawEmail: string): Promise<LinkPlan> {
+export async function planLink(db: Db, tournamentId: string, walkinId: string, rawEmail: string, opts: { checkBusy: boolean } = { checkBusy: true }): Promise<LinkPlan> {
   const people = `SELECT u.id_user, u.email, u.first_name, u.last_name, u.id_club, c.name AS club_name
                     FROM users u LEFT JOIN clubs c ON c.id_club = u.id_club WHERE NOT u.is_team`;
   const w = (await db.query<PersonRow>(`${people} AND u.id_user = $1`, [walkinId])).rows[0];
@@ -86,9 +92,8 @@ export async function planLink(db: Db, tournamentId: string, walkinId: string, r
     );
     throw new LinkError(409, `Esa cuenta ya está inscrita en ${r.rows.map((x) => x.n).join(", ")}. Saca una de las dos inscripciones.`);
   }
-  if ((await onTable(db, walkinId)) && (await onTable(db, a.id_user))) {
-    throw new LinkError(409, "La ficha y la cuenta tienen partidos en mesa al mismo tiempo. Espera a que termine uno.");
-  }
+  if (opts.checkBusy && (await busyNow(db, tournamentId, walkinId))) throw new LinkError(409, "Ese jugador tiene un partido en mesa. Se puede enlazar apenas termine.");
+  if (opts.checkBusy && (await busyNow(db, tournamentId, a.id_user))) throw new LinkError(409, "Esa cuenta está jugando o arbitrando en una mesa. Se puede enlazar apenas termine.");
   return {
     walkin: { id_user: walkinId, name: fullName(w), id_club: w.id_club },
     account: { id_user: a.id_user, name: fullName(a) || a.email, email: a.email, club_name: a.club_name, id_club: a.id_club },
@@ -195,13 +200,31 @@ async function move(c: PoolClient, tournamentId: string, from: string, to: strin
   );
 }
 
+/** Todo o nada, y sin ninguna otra escritura de campeonatos a la par. */
 async function inTransaction<T>(tournamentId: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+  try {
+    return await exclusively(() => runTransaction(tournamentId, fn));
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    // Otra acción lo está ocupando: no se cambió nada, se puede reintentar.
+    if (err instanceof GateBusyError || code === "55P03" || code === "57014" || code === "40P01") {
+      throw new LinkError(409, "Se está guardando otra cosa en este momento. Espera unos segundos y vuelve a intentarlo.");
+    }
+    throw err;
+  }
+}
+
+async function runTransaction<T>(tournamentId: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await DB.getPool().connect();
   try {
     await c.query("BEGIN");
+    await c.query("SET LOCAL lock_timeout = '4s'");
+    await c.query("SET LOCAL statement_timeout = '10s'");
+    // El mismo turno de "asignar mesa": que no lo manden a una mesa justo ahora.
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [tournamentId]);
     // Uno a la vez por campeonato, y nunca a la par de un "Deshacer".
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`undo:${tournamentId}`]);
-    await c.query(`SELECT 1 FROM tournament_categories WHERE id_tournament = $1 ORDER BY id_category FOR UPDATE`, [tournamentId]);
+    await c.query(`SELECT 1 FROM tournament_categories WHERE id_tournament = $1 ORDER BY id_category FOR NO KEY UPDATE`, [tournamentId]);
     const out = await fn(c);
     await c.query("COMMIT");
     return out;
@@ -223,12 +246,13 @@ async function lockMatches(c: PoolClient, tournamentId: string, userId: string) 
   }
 }
 
-export async function linkAccount(tournamentId: string, walkinId: string, accountId: string, email: string, by: string): Promise<LinkPlan> {
+export async function linkAccount(tournamentId: string, walkinId: string, accountId: string, email: string, by: string, also?: (c: PoolClient) => Promise<void>): Promise<LinkPlan> {
   const plan = await inTransaction(tournamentId, async (c) => {
     await lockMatches(c, tournamentId, walkinId);
     const p = await planLink(c, tournamentId, walkinId, email);
     // Se enlaza exactamente la cuenta que la mesa vio y confirmó.
     if (p.account.id_user !== accountId) throw new LinkError(409, "La cuenta cambió. Vuelve a buscar el correo.");
+    await also?.(c);
     await move(c, tournamentId, walkinId, accountId, p.categories);
     // Conserva el club con que estaba inscrito, si es distinto al de la cuenta.
     let clubCats: string[] = [];
@@ -285,6 +309,9 @@ export async function unlinkAccount(tournamentId: string, linkId: string, by: st
     ).rows[0];
     if (!l) throw new LinkError(404, "Ese enlace ya no existe.");
     await lockMatches(c, tournamentId, l.id_account);
+    if (await busyNow(c, tournamentId, l.id_account)) {
+      throw new LinkError(409, "Está jugando o arbitrando en una mesa. Desenlázalo apenas termine.");
+    }
     // Las categorías de ahora: pudo entrar a la Plata después de enlazarse,
     // pero ahí la ficha sigue a la misma persona solo si su Oro se enlazó.
     const now = await presence(c, tournamentId, l.id_account);

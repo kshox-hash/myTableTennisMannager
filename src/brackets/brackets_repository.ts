@@ -100,6 +100,9 @@ const REFEREE_NAME_SQL = (alias: string) =>
 
 export type WithdrawalMatch = { id_match: string; player1_id: string; player2_id: string; best_of_sets: number };
 
+/** El partido cambió entre que se leyó y se iba a guardar (ver assertPlayers). */
+export class MatchChangedError extends Error {}
+
 export class BracketsRepository {
   private pool: Pool;
   notifications: NotificationsRepository;
@@ -337,6 +340,27 @@ export class BracketsRepository {
       throw err;
     } finally {
       client.release();
+    }
+  }
+
+  // El partido sigue siendo el que se leyó antes de abrir la transacción: los
+  // mismos jugadores (se puede haber enlazado una cuenta en medio) y todavía
+  // con/sin resultado (dos árbitros guardando a la vez). Si no, no escribe nada.
+  private async assertPlayers(
+    client: PoolClient,
+    table: "group_matches" | "bracket_matches",
+    matchId: string,
+    players: Array<string | null>,
+    done: boolean
+  ): Promise<void> {
+    const r = await client.query<{ player1_id: string | null; player2_id: string | null; status: string }>(
+      `SELECT player1_id, player2_id, status FROM ${table} WHERE id_match = $1 FOR UPDATE`,
+      [matchId]
+    );
+    const m = r.rows[0];
+    const isDone = m?.status === "played" || m?.status === "walkover";
+    if (!m || isDone !== done || players.some((p) => p && p !== m.player1_id && p !== m.player2_id)) {
+      throw new MatchChangedError();
     }
   }
 
@@ -1244,6 +1268,7 @@ export class BracketsRepository {
   }): Promise<void> {
     const { matchId, groupId, player1Id, player2Id, tournamentId, categoryId } = params;
     await this.withTransaction(async (client) => {
+      await this.assertPlayers(client, "group_matches", matchId, [player1Id, player2Id], false);
       await client.query(
         `UPDATE group_matches
          SET winner_id = NULL, sets_player1 = 0, sets_player2 = 0,
@@ -1286,6 +1311,7 @@ export class BracketsRepository {
   }): Promise<void> {
     const { matchId, groupId, player1Id, player2Id, tournamentId, requestedBy } = params;
     await this.withTransaction(async (client) => {
+      await this.assertPlayers(client, "group_matches", matchId, [player1Id, player2Id], true);
       await client.query(
         `UPDATE group_matches
          SET winner_id = NULL, sets_player1 = 0, sets_player2 = 0,
@@ -1427,6 +1453,7 @@ export class BracketsRepository {
     } = params;
 
     await this.withTransaction(async (client) => {
+      await this.assertPlayers(client, "group_matches", matchId, [winnerId, loserId], false);
       const isRanked = await this.isTournamentRanked(client, tournamentId);
       const pointsAwarded = LEGACY_WIN_POINTS_ENABLED && isRanked ? RANKING_POINTS_PER_WIN : 0;
 
@@ -1553,6 +1580,7 @@ export class BracketsRepository {
     } = params;
 
     await this.withTransaction(async (client) => {
+      await this.assertPlayers(client, "group_matches", matchId, [winnerId, loserId], true);
       // Mismo flag que en recordMatchResult: si el torneo no era puntuable
       // (o el ranking general está desactivado) no se le restan puntos a
       // nadie (nunca se le sumaron).
@@ -1674,6 +1702,7 @@ export class BracketsRepository {
     const { matchId, winnerId, loserId, winnerSetsFor, winnerSetsAgainst, tournamentId, categoryId, requestedBy } = params;
 
     return this.withTransaction(async (client) => {
+      await this.assertPlayers(client, "bracket_matches", matchId, [winnerId, loserId], true);
       const isRanked = await this.isTournamentRanked(client, tournamentId);
       const pointsToRevert = LEGACY_WIN_POINTS_ENABLED && isRanked ? RANKING_POINTS_PER_WIN : 0;
 
@@ -2562,6 +2591,7 @@ export class BracketsRepository {
             nextRound, nextMatchNumber, nextMatchSlot, tournamentId, categoryId } = params;
 
     await this.withTransaction(async (client) => {
+      await this.assertPlayers(client, "bracket_matches", matchId, [winnerId, loserId], false);
       const isRanked = await this.isTournamentRanked(client, tournamentId);
       const pointsAwarded = LEGACY_WIN_POINTS_ENABLED && isRanked ? RANKING_POINTS_PER_WIN : 0;
 

@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { ZodError } from "zod";
+import { MatchChangedError } from "../brackets/brackets_repository";
 
 export function errorMiddleware(
   err: unknown,
@@ -33,6 +34,10 @@ export function errorMiddleware(
   // origen no permitido, no una falla del servidor.
   if (err instanceof Error && err.message === "Origen no permitido por CORS") {
     return res.status(403).json({ ok: false, message: "Origen no permitido" });
+  }
+
+  if (err instanceof MatchChangedError) {
+    return res.status(409).json({ ok: false, message: "El partido cambió recién. Recarga la página y vuelve a intentarlo." });
   }
 
   // Loguear siempre el error real del lado del servidor (con stack) para

@@ -8,7 +8,8 @@ import { authRequired } from "../../middlewares/auth_required_middleware";
 import { requireRole } from "../../middlewares/require_role_middleware";
 import { validateBody } from "../../middlewares/validate_body_middleware";
 import { asyncHandler } from "../../middlewares/wrap_async_middleware";
-import { LinkError, linkAccount, listLinks, planLink, unlinkAccount } from "../admin/account_link";
+import { cancelRequest, listRequests, myRequests, requestLink, respondRequest } from "../admin/account_link_requests";
+import { LinkError, listLinks, planLink, unlinkAccount } from "../admin/account_link";
 import { finishTournament } from "../admin/finish_tournament";
 import { saveTournamentSchedule } from "../admin/tournament_schedule";
 import { z } from "zod";
@@ -481,7 +482,8 @@ router.patch(
 );
 
 // ENLAZAR A UN "SIN CUENTA" CON SU CUENTA (mesa de control). Sin id_account
-// solo muestra a quién corresponde el correo; con id_account, lo enlaza.
+// solo muestra a quién corresponde el correo; con id_account, le manda la
+// solicitud: se enlaza recién cuando el jugador la acepta desde su cuenta.
 const linkAccountSchema = z.object({
   id_user: z.string().uuid(),
   email: z.string().trim().email().max(200),
@@ -503,11 +505,11 @@ router.post(
     const { id_user, email, id_account } = p.data;
     try {
       const plan = id_account
-        ? await linkAccount(t, id_user, id_account, email, req.user!.id_user)
-        : await planLink(DB.getPool(), t, id_user, email);
+        ? await requestLink(t, id_user, id_account, email, req.user!.id_user)
+        : await planLink(DB.getPool(), t, id_user, email, { checkBusy: false });
       return res.json({
         ok: true,
-        data: { linked: !!id_account, walkin_name: plan.walkin.name, account: plan.account, categories: plan.categories.length },
+        data: { requested: !!id_account, walkin_name: plan.walkin.name, account: plan.account, categories: plan.categories.length },
       });
     } catch (err) {
       return linkFail(res, err);
@@ -532,6 +534,50 @@ router.post(
     try {
       await unlinkAccount(String(req.params.id_tournament), idLink, req.user!.id_user);
       return res.json({ ok: true, data: null });
+    } catch (err) {
+      return linkFail(res, err);
+    }
+  })
+);
+
+router.get(
+  "/admin/tournaments/:id_tournament/account-links/requests",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(undefined, { allowViewer: true }),
+  asyncHandler(async (req, res) => res.json({ ok: true, data: await listRequests(String(req.params.id_tournament)) }))
+);
+router.post(
+  "/admin/tournaments/:id_tournament/account-links/requests/:id_request/cancel",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id_request);
+    if (!/^[0-9]{1,18}$/.test(id)) return res.status(400).json({ ok: false, message: "Solicitud inválida" });
+    try {
+      await cancelRequest(String(req.params.id_tournament), id);
+      return res.json({ ok: true, data: null });
+    } catch (err) {
+      return linkFail(res, err);
+    }
+  })
+);
+// Lo que el jugador tiene por aceptar (cualquier cuenta: solo ve lo suyo).
+router.get(
+  "/player/account-links",
+  authRequired,
+  asyncHandler(async (req, res) => res.json({ ok: true, data: await myRequests(req.user!.id_user) }))
+);
+router.post(
+  "/player/account-links/:id_request",
+  authRequired,
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id_request);
+    const accept = req.body?.accept;
+    if (!/^[0-9]{1,18}$/.test(id) || typeof accept !== "boolean") return res.status(400).json({ ok: false, message: "Datos inválidos" });
+    try {
+      return res.json({ ok: true, data: await respondRequest(req.user!.id_user, id, accept) });
     } catch (err) {
       return linkFail(res, err);
     }

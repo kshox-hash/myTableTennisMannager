@@ -47,6 +47,8 @@ export const PUSH_TYPES: ReadonlySet<string> = new Set([
   "referee_removed",
   "tournament_finished",
   "organizer_invited",
+  // La mesa quiere enlazar tu cuenta con un inscrito a mano: hay que aceptar.
+  "account_link_request",
   // Campeonato que sigues sin jugarlo (ver followers.ts).
   "followed_update",
 ]);
@@ -84,6 +86,7 @@ export type NotificationType =
   // Coorganizadores: te sumaron (o te cambiaron el rol) / te sacaron.
   | "organizer_invited"
   | "organizer_removed"
+  | "account_link_request"
   // Novedad de un campeonato que sigues como visita (no inscrito).
   | "followed_update";
 
