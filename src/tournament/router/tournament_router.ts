@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import DB from "../../db/db_configuration";
 import { AdminTournamentController } from "../admin/admin_tournament_controller";
 import { AdminTournamentService } from "../admin/admin_tournament_service";
@@ -8,6 +8,7 @@ import { authRequired } from "../../middlewares/auth_required_middleware";
 import { requireRole } from "../../middlewares/require_role_middleware";
 import { validateBody } from "../../middlewares/validate_body_middleware";
 import { asyncHandler } from "../../middlewares/wrap_async_middleware";
+import { LinkError, linkAccount, listLinks, planLink, unlinkAccount } from "../admin/account_link";
 import { finishTournament } from "../admin/finish_tournament";
 import { saveTournamentSchedule } from "../admin/tournament_schedule";
 import { z } from "zod";
@@ -476,6 +477,64 @@ router.patch(
       );
     }
     return res.json({ ok: true });
+  })
+);
+
+// ENLAZAR A UN "SIN CUENTA" CON SU CUENTA (mesa de control). Sin id_account
+// solo muestra a quién corresponde el correo; con id_account, lo enlaza.
+const linkAccountSchema = z.object({
+  id_user: z.string().uuid(),
+  email: z.string().trim().email().max(200),
+  id_account: z.string().uuid().optional(),
+});
+const linkFail = (res: Response, err: unknown) => {
+  if (err instanceof LinkError) return res.status(err.status).json({ ok: false, message: err.message });
+  throw err;
+};
+router.post(
+  "/admin/tournaments/:id_tournament/account-links",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(),
+  asyncHandler(async (req, res) => {
+    const p = linkAccountSchema.safeParse(req.body);
+    if (!p.success) return res.status(400).json({ ok: false, message: "Escribe un correo válido." });
+    const t = String(req.params.id_tournament);
+    const { id_user, email, id_account } = p.data;
+    try {
+      const plan = id_account
+        ? await linkAccount(t, id_user, id_account, email, req.user!.id_user)
+        : await planLink(DB.getPool(), t, id_user, email);
+      return res.json({
+        ok: true,
+        data: { linked: !!id_account, walkin_name: plan.walkin.name, account: plan.account, categories: plan.categories.length },
+      });
+    } catch (err) {
+      return linkFail(res, err);
+    }
+  })
+);
+router.get(
+  "/admin/tournaments/:id_tournament/account-links",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(undefined, { allowViewer: true }),
+  asyncHandler(async (req, res) => res.json({ ok: true, data: await listLinks(String(req.params.id_tournament)) }))
+);
+router.post(
+  "/admin/tournaments/:id_tournament/account-links/:id_link/undo",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(),
+  asyncHandler(async (req, res) => {
+    const idLink = String(req.params.id_link);
+    if (!/^[0-9]{1,18}$/.test(idLink)) return res.status(400).json({ ok: false, message: "Enlace inválido" });
+    try {
+      await unlinkAccount(String(req.params.id_tournament), idLink, req.user!.id_user);
+      return res.json({ ok: true, data: null });
+    } catch (err) {
+      return linkFail(res, err);
+    }
   })
 );
 

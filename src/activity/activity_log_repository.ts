@@ -14,6 +14,8 @@ export type ActivityAction =
   | "bracket_adjusted"
   | "bracket_players_swapped"
   | "player_replaced"
+  | "account_linked"
+  | "account_unlinked"
   | "silver_rebuilt"
   | "bracket_entry_confirmed"
   | "change_undone"
