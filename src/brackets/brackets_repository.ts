@@ -2791,7 +2791,7 @@ export class BracketsRepository {
     categoryId: string;
     outUser: string;
     inUser: string;
-  }): Promise<{ replaced: true; groupId: string } | { replaced: false; error: BracketsError }> {
+  }): Promise<{ replaced: true; groupId: string | null } | { replaced: false; error: BracketsError }> {
     const { tournamentId, categoryId, outUser, inUser } = params;
     if (outUser === inUser) return { replaced: false, error: "DUPLICATE_PLAYER" as BracketsError };
     return this.withTransaction(async (client) => {
@@ -2799,7 +2799,31 @@ export class BracketsRepository {
         `SELECT phase FROM tournament_categories WHERE id_category = $1 FOR UPDATE`,
         [categoryId]
       );
-      if ((phaseRes.rows[0]?.phase ?? "enrollment") !== "groups") {
+      const phase = phaseRes.rows[0]?.phase ?? "enrollment";
+      if (phase === "enrollment") {
+        // Todavía sin grupos: solo cambia la inscripción, en un paso (así con
+        // los cupos llenos también se puede).
+        const inside = await client.query(
+          `SELECT 1 FROM enrollments WHERE id_tournament = $1 AND id_category = $2 AND id_user = $3 AND status = 'active'`,
+          [tournamentId, categoryId, inUser]
+        );
+        if ((inside.rowCount ?? 0) > 0) return { replaced: false, error: "DUPLICATE_PLAYER" as BracketsError };
+        const out = await client.query(
+          `UPDATE enrollments SET status = 'cancelled'
+            WHERE id_tournament = $1 AND id_category = $2 AND id_user = $3 AND status = 'active'`,
+          [tournamentId, categoryId, outUser]
+        );
+        if ((out.rowCount ?? 0) === 0) return { replaced: false, error: "PLAYER_NOT_IN_GROUP" as BracketsError };
+        await client.query(
+          `INSERT INTO enrollments (id_user, id_tournament, id_category, status, attendance, checked_in)
+           VALUES ($3, $1, $2, 'active', 'present', true)
+           ON CONFLICT (id_user, id_tournament, id_category)
+           DO UPDATE SET status = 'active', attendance = 'present', checked_in = true`,
+          [tournamentId, categoryId, inUser]
+        );
+        return { replaced: true, groupId: null };
+      }
+      if (phase !== "groups") {
         return { replaced: false, error: "GROUPS_LOCKED" as BracketsError };
       }
       const groupOf = async (userId: string) => {

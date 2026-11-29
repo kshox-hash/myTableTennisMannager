@@ -238,7 +238,7 @@ router.post(
         PLAYER_NOT_ENROLLED: "El jugador nuevo no está inscrito en la categoría",
         PLAYER_ALREADY_PLAYED: "Ese jugador ya jugó un partido: no se puede reemplazar (usa \"Sacar o retirar\")",
         PLAYER_ON_TABLE: "Ese jugador tiene un partido en mesa ahora",
-        DUPLICATE_PLAYER: "Elegiste al mismo jugador",
+        DUPLICATE_PLAYER: "Ese jugador ya está inscrito en la categoría",
       };
       return res.status(409).json({ ok: false, message: msg[r.error] ?? r.error });
     }
