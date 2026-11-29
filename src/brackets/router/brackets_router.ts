@@ -374,6 +374,55 @@ router.post(
   })
 );
 
+// Quitar una pre-llave manual con el cupo vacío (el postergado vuelve a su lugar).
+// POST /api/v1/bracket/bracket-matches/:id_match/remove-pre-round
+router.post(
+  "/bracket-matches/:id_match/remove-pre-round",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(resolveTournamentFromBracketMatch),
+  asyncHandler(async (req, res) => {
+    const removed = await repo.removeOpenPreRoundMatch(String(req.params.id_match));
+    if (!removed) return res.status(409).json({ ok: false, message: "Esa pre-llave ya no se puede quitar" });
+    return res.json({ ok: true, data: { removed: true } });
+  })
+);
+
+// Arreglo directo: uno de Oro y uno de Plata se cambian de llave.
+// POST /api/v1/bracket/tournaments/:id_tournament/categories/:id_category/swap-gold-silver (categoría de Oro)
+const swapGoldSilverSchema = z.object({ gold_user: z.string().uuid(), silver_user: z.string().uuid() }).strict();
+router.post(
+  "/tournaments/:id_tournament/categories/:id_category/swap-gold-silver",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(),
+  validateBody(swapGoldSilverSchema),
+  asyncHandler(async (req, res) => {
+    const goldId = String(req.params.id_category);
+    const { gold_user, silver_user } = req.body as z.infer<typeof swapGoldSilverSchema>;
+    const silverId = await repo.getSilverCategoryId(goldId);
+    if (!silverId) return res.status(409).json({ ok: false, message: "Esta categoría no tiene llave de Plata" });
+    const r = await repo.swapGoldSilver({
+      tournamentId: String(req.params.id_tournament),
+      goldId,
+      silverId,
+      goldUser: gold_user,
+      silverUser: silver_user,
+      requestedBy: req.user!.id_user,
+    });
+    if (r !== "ok") {
+      const msg: Record<string, string> = {
+        GOLD_NOT_AVAILABLE: "El de Oro no tiene un partido pendiente en la llave",
+        SILVER_NOT_AVAILABLE: "El de Plata no tiene un partido pendiente en la llave",
+        MATCH_LIVE: "Uno de los dos está en una mesa o tiene marcador: sácalo de la mesa primero",
+        ALREADY_THERE: "Uno de los dos ya está en las dos llaves",
+      };
+      return res.status(409).json({ ok: false, message: msg[r] });
+    }
+    return res.json({ ok: true, data: { swapped: true } });
+  })
+);
+
 // Registrar resultado de partido de grupo
 // POST /api/v1/bracket/matches/:id_match/result
 router.post(
