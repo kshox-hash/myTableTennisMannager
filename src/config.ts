@@ -67,6 +67,9 @@ export default (app : express.Express) => {
     ]));
 
     app.use(cors({
+        // El permiso (OPTIONS) se recuerda 2 horas: sin esto el navegador lo pedía
+        // de nuevo cada 5 segundos, un viaje extra por cada consulta.
+        maxAge: 7200,
         origin(origin, callback) {
             // Sin header Origin (curl, apps móviles, server-to-server) — permitir.
             if (!origin || allowedOrigins.includes(origin.replace(/\/+$/, ""))) {
