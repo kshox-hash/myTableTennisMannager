@@ -133,7 +133,7 @@ export class TournamentPhaseService {
     );
     const { with_players, total, played } = silverRows.rows[0] ?? { with_players: 0, total: 0, played: 0 };
     if (with_players > 0 && !rebuild) {
-      return { ok: false as const, message: "La llave de Plata ya está armada. Si está mal, usa \"Rehacer llave de Plata\"." };
+      return { ok: false as const, message: "La llave de Plata ya está armada." };
     }
     if (played > 0) {
       return {

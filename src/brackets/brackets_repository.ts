@@ -801,89 +801,107 @@ export class BracketsRepository {
   }
 
   /**
-   * Arreglo directo de la mesa de control: uno de la llave de Oro y uno de la
-   * de Plata se cambian de llave; cada uno toma el lugar del otro en lo que aún
-   * no se juega (con su BYE, si lo tenía). No toca grupos ni partidos jugados.
+   * Mismo cambio de lugar, pero entre la llave de Oro y su Plata: cada uno toma el lugar del otro en lo que aún no se juega, con su
+   * BYE si lo tenía. No toca grupos ni partidos jugados. El puesto deja de
+   * depender de un grupo: lo decidió la mesa a mano.
    */
-  async swapGoldSilver(params: {
+  async swapAcrossCategories(params: {
     tournamentId: string;
-    goldId: string;
-    silverId: string;
-    goldUser: string;
-    silverUser: string;
+    categoryA: string;
+    userA: string;
+    categoryB: string;
+    userB: string;
     requestedBy: string;
-  }): Promise<"ok" | "GOLD_NOT_AVAILABLE" | "SILVER_NOT_AVAILABLE" | "MATCH_LIVE" | "ALREADY_THERE"> {
-    const { tournamentId, goldId, silverId, goldUser, silverUser, requestedBy } = params;
+  }): Promise<"ok" | "NOT_IN_BRACKET" | "MATCH_LIVE" | "ALREADY_THERE" | "NOT_LINKED" | "NOT_BRACKET_PHASE" | "ONLY_PLAYERS"> {
+    const { tournamentId, categoryA, userA, categoryB, userB, requestedBy } = params;
+    if (userA.startsWith("slot:") || userB.startsWith("slot:")) return "ONLY_PLAYERS";
     return this.withTransaction(async (client) => {
+      // Orden fijo: dos cambios a la vez no se bloquean entre sí.
+      const cats = await client.query<{ id_category: string; silver_category_id: string | null; phase: string; name: string }>(
+        `SELECT id_category, silver_category_id, phase, category_type || ' ' || category_range AS name FROM tournament_categories
+          WHERE id_tournament = $1 AND id_category = ANY($2::uuid[]) ORDER BY id_category FOR UPDATE`,
+        [tournamentId, [categoryA, categoryB]]
+      );
+      if (cats.rows.length !== 2 || cats.rows.some((c) => c.phase !== "bracket")) return "NOT_BRACKET_PHASE" as const;
+      const [x, y] = cats.rows;
+      if (x.silver_category_id !== y.id_category && y.silver_category_id !== x.id_category) return "NOT_LINKED" as const;
       await client.query(
         `SELECT 1 FROM bracket_matches WHERE id_category = ANY($1::uuid[]) ORDER BY id_match FOR UPDATE`,
-        [[goldId, silverId]]
+        [[categoryA, categoryB]]
       );
-      const rows = (
-        await client.query<{ id_category: string; u: string; open: boolean; live: boolean }>(
-          `SELECT bm.id_category, x.u, (bm.status IN ('pending', 'ready') AND NOT bm.is_bye) AS open,
-                  (bm.status IN ('pending', 'ready') AND (bm.set_scores IS NOT NULL OR bm.table_number IS NOT NULL)) AS live
-             FROM bracket_matches bm, unnest($3::uuid[]) AS x(u)
-            WHERE bm.id_tournament = $1 AND bm.id_category = ANY($2::uuid[]) AND x.u IN (bm.player1_id, bm.player2_id)`,
-          [tournamentId, [goldId, silverId], [goldUser, silverUser]]
-        )
-      ).rows;
-      const own = (c: string, u: string) => rows.filter((r) => r.id_category === c && r.u === u);
-      if (own(goldId, silverUser).length > 0 || own(silverId, goldUser).length > 0) return "ALREADY_THERE" as const;
-      if (!own(goldId, goldUser).some((r) => r.open)) return "GOLD_NOT_AVAILABLE" as const;
-      if (!own(silverId, silverUser).some((r) => r.open)) return "SILVER_NOT_AVAILABLE" as const;
-      if (rows.some((r) => r.live)) return "MATCH_LIVE" as const;
+      const a = await this.findSwapPosition(client, tournamentId, categoryA, userA);
+      const b = await this.findSwapPosition(client, tournamentId, categoryB, userB);
+      if (!a || !b) return "NOT_IN_BRACKET" as const;
+      if (a.live || b.live) return "MATCH_LIVE" as const;
+      if (
+        (await this.findSwapPosition(client, tournamentId, categoryB, userA)) ||
+        (await this.findSwapPosition(client, tournamentId, categoryA, userB))
+      ) {
+        return "ALREADY_THERE" as const;
+      }
 
-      for (const [cat, from, to] of [
-        [goldId, goldUser, silverUser],
-        [silverId, silverUser, goldUser],
-      ]) {
+      for (const [pos, cat, leaves, enters] of [
+        [a, categoryA, userA, userB],
+        [b, categoryB, userB, userA],
+      ] as Array<[SwapPosition, string, string, string]>) {
+        const p = `player${pos.slot}`;
         await client.query(
           `UPDATE bracket_matches
-              SET player1_id = CASE WHEN player1_id = $3::uuid THEN $4::uuid ELSE player1_id END,
-                  player2_id = CASE WHEN player2_id = $3::uuid THEN $4::uuid ELSE player2_id END,
-                  winner_id  = CASE WHEN status = 'bye' AND winner_id = $3::uuid THEN $4::uuid ELSE winner_id END,
-                  referee_id = CASE WHEN referee_id = $4::uuid THEN NULL ELSE referee_id END
-            WHERE id_tournament = $1 AND id_category = $2 AND status IN ('pending', 'ready', 'bye')
-              AND $3::uuid IN (player1_id, player2_id)`,
-          [tournamentId, cat, from, to]
+              SET ${p}_id = $2, ${p}_source_group = NULL, ${p}_source_rank = NULL, ${p}_filled_at = NULL, ${p}_unconfirmed = FALSE,
+                  referee_id = CASE WHEN referee_id = $2::uuid THEN NULL ELSE referee_id END
+            WHERE id_match = $1`,
+          [pos.id_match, enters]
         );
-      }
-      // Inscripción en la Plata: sale el que sube, entra el que baja.
-      await client.query(
-        `UPDATE enrollments SET status = 'cancelled' WHERE id_tournament = $1 AND id_category = $2 AND id_user = $3`,
-        [tournamentId, silverId, silverUser]
-      );
-      await client.query(
-        `INSERT INTO enrollments (id_user, id_tournament, id_category, status, attendance, checked_in, qualification_type)
-         VALUES ($3, $1, $2, 'active', 'present', true, 'direct_advance')
-         ON CONFLICT (id_user, id_tournament, id_category)
-         DO UPDATE SET status = 'active', attendance = 'present', checked_in = true, qualification_type = 'direct_advance'`,
-        [tournamentId, silverId, goldUser]
-      );
-      for (const [u, cat, cup] of [
-        [silverUser, goldId, "Oro"],
-        [goldUser, silverId, "Plata"],
-      ]) {
+        await client.query(
+          `UPDATE bracket_matches
+              SET status = CASE WHEN player1_id IS NOT NULL AND player2_id IS NOT NULL
+                                  AND NOT player1_unconfirmed AND NOT player2_unconfirmed THEN 'ready' ELSE 'pending' END
+            WHERE id_match = $1 AND status IN ('pending', 'ready')`,
+          [pos.id_match]
+        );
+        // Si llegó por BYE, ese BYE pasa a nombre del que entra.
+        await client.query(
+          `UPDATE bracket_matches
+              SET player1_id = CASE WHEN player1_id = $3 THEN $4::uuid ELSE player1_id END,
+                  player2_id = CASE WHEN player2_id = $3 THEN $4::uuid ELSE player2_id END,
+                  winner_id  = CASE WHEN winner_id  = $3 THEN $4::uuid ELSE winner_id END
+            WHERE id_tournament = $1 AND id_category = $2 AND status = 'bye' AND $3 IN (player1_id, player2_id)`,
+          [tournamentId, cat, leaves, enters]
+        );
+        // El que sale deja la categoría solo si no jugó nada en ella (si jugó
+        // sus grupos o un partido de llave, sigue inscrito: es su historia).
+        await client.query(
+          `UPDATE enrollments SET status = 'cancelled'
+            WHERE id_tournament = $1 AND id_category = $2 AND id_user = $3
+              AND NOT EXISTS (SELECT 1 FROM group_members gm JOIN category_groups cg USING (id_group)
+                               WHERE cg.id_category = $2 AND gm.id_user = $3)
+              AND NOT EXISTS (SELECT 1 FROM bracket_matches bm WHERE bm.id_category = $2 AND $3 IN (bm.player1_id, bm.player2_id))`,
+          [tournamentId, cat, leaves]
+        );
+        await client.query(
+          `INSERT INTO enrollments (id_user, id_tournament, id_category, status, attendance, checked_in, qualification_type)
+           VALUES ($3, $1, $2, 'active', 'present', true, 'direct_advance')
+           ON CONFLICT (id_user, id_tournament, id_category)
+           DO UPDATE SET status = 'active', attendance = 'present', checked_in = true`,
+          [tournamentId, cat, enters]
+        );
         await this.notifications.create(
           {
-            idUser: u,
+            idUser: enters,
             type: "bracket_changed",
-            title: `Ahora juegas la llave de ${cup}`,
-            message: "El organizador corrigió las llaves. Revisa contra quién juegas.",
+            title: "Cambiaste de llave",
+            message: `El organizador te pasó a la llave de ${cats.rows.find((c) => c.id_category === cat)!.name}. Revisa contra quién juegas.`,
             idTournament: tournamentId,
             idCategory: cat,
           },
           client
         );
       }
-      const names = await this.getUserNames([goldUser, silverUser]);
-      const nm = (id: string) => [names.get(id)?.first_name, names.get(id)?.last_name].filter(Boolean).join(" ");
       await this.activityLog.record(
         tournamentId,
         requestedBy,
         "bracket_players_swapped",
-        `${nm(silverUser)} pasa a Oro ↔ ${nm(goldUser)} pasa a Plata`,
+        `${await this.positionName(client, a)} ↔ ${await this.positionName(client, b)} (entre Oro y Plata)`,
         client
       );
       return "ok" as const;

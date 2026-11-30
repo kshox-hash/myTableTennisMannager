@@ -338,6 +338,8 @@ const swapBracketSchema = z
     // Un jugador (uuid) o un cupo sin llenar de la llave adelantada ("slot:<grupo>:<puesto>").
     user_a: z.string().regex(BRACKET_POSITION_REF),
     user_b: z.string().regex(BRACKET_POSITION_REF),
+    // El otro jugador está en la llave de la otra copa (Oro ↔ Plata).
+    category_b: z.string().uuid().optional(),
     confirm: z.boolean().optional(),
   })
   .strict();
@@ -348,7 +350,27 @@ router.post(
   requireTournamentOwnership(),
   validateBody(swapBracketSchema),
   asyncHandler(async (req, res) => {
-    const { user_a, user_b, confirm } = req.body as z.infer<typeof swapBracketSchema>;
+    const { user_a, user_b, category_b, confirm } = req.body as z.infer<typeof swapBracketSchema>;
+    if (category_b && category_b !== String(req.params.id_category)) {
+      const x = await repo.swapAcrossCategories({
+        tournamentId: String(req.params.id_tournament),
+        categoryA: String(req.params.id_category),
+        userA: user_a,
+        categoryB: category_b,
+        userB: user_b,
+        requestedBy: req.user!.id_user,
+      });
+      if (x === "ok") return res.json({ ok: true, data: { swapped: true } });
+      const why: Record<string, string> = {
+        NOT_IN_BRACKET: "Alguno de los dos ya jugó su partido o no está en la llave",
+        MATCH_LIVE: "Uno de los dos está en una mesa o tiene marcador: sácalo de la mesa primero",
+        ALREADY_THERE: "Uno de los dos ya está en la otra llave",
+        NOT_LINKED: "Solo se puede cambiar entre la llave de Oro y su Plata",
+        NOT_BRACKET_PHASE: "Las llaves de Oro y de Plata tienen que estar en juego",
+        ONLY_PLAYERS: "Entre Oro y Plata solo se cambian jugadores, no cupos sin llenar",
+      };
+      return res.status(409).json({ ok: false, message: why[x] });
+    }
     const r = await repo.swapBracketPlayers({
       tournamentId: String(req.params.id_tournament),
       categoryId: String(req.params.id_category),
@@ -366,7 +388,7 @@ router.post(
         SAME_PLAYER: "Elegiste al mismo jugador",
         NOT_IN_BRACKET: "Alguno de los dos ya jugó su partido o no está en la llave",
         DIFFERENT_ROUND: "Solo se pueden cambiar jugadores de la misma ronda",
-        MATCH_LIVE: "Uno de los partidos ya tiene marcador en vivo",
+        MATCH_LIVE: "Uno de los dos está en una mesa o tiene marcador: sácalo de la mesa primero",
       };
       return res.status(409).json({ ok: false, message: msg[r.error] ?? r.error });
     }
@@ -385,41 +407,6 @@ router.post(
     const removed = await repo.removeOpenPreRoundMatch(String(req.params.id_match));
     if (!removed) return res.status(409).json({ ok: false, message: "Esa pre-llave ya no se puede quitar" });
     return res.json({ ok: true, data: { removed: true } });
-  })
-);
-
-// Arreglo directo: uno de Oro y uno de Plata se cambian de llave.
-// POST /api/v1/bracket/tournaments/:id_tournament/categories/:id_category/swap-gold-silver (categoría de Oro)
-const swapGoldSilverSchema = z.object({ gold_user: z.string().uuid(), silver_user: z.string().uuid() }).strict();
-router.post(
-  "/tournaments/:id_tournament/categories/:id_category/swap-gold-silver",
-  authRequired,
-  requireRole("admin"),
-  requireTournamentOwnership(),
-  validateBody(swapGoldSilverSchema),
-  asyncHandler(async (req, res) => {
-    const goldId = String(req.params.id_category);
-    const { gold_user, silver_user } = req.body as z.infer<typeof swapGoldSilverSchema>;
-    const silverId = await repo.getSilverCategoryId(goldId);
-    if (!silverId) return res.status(409).json({ ok: false, message: "Esta categoría no tiene llave de Plata" });
-    const r = await repo.swapGoldSilver({
-      tournamentId: String(req.params.id_tournament),
-      goldId,
-      silverId,
-      goldUser: gold_user,
-      silverUser: silver_user,
-      requestedBy: req.user!.id_user,
-    });
-    if (r !== "ok") {
-      const msg: Record<string, string> = {
-        GOLD_NOT_AVAILABLE: "El de Oro no tiene un partido pendiente en la llave",
-        SILVER_NOT_AVAILABLE: "El de Plata no tiene un partido pendiente en la llave",
-        MATCH_LIVE: "Uno de los dos está en una mesa o tiene marcador: sácalo de la mesa primero",
-        ALREADY_THERE: "Uno de los dos ya está en las dos llaves",
-      };
-      return res.status(409).json({ ok: false, message: msg[r] });
-    }
-    return res.json({ ok: true, data: { swapped: true } });
   })
 );
 
