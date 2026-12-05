@@ -98,7 +98,10 @@ router.get(
     const genderParam = typeof req.query.gender === "string" ? req.query.gender.trim() : undefined;
     const gender = genderParam && ["male", "female", "mixed"].includes(genderParam) ? genderParam : undefined;
 
-    const { rows, total } = await repo.list({ q, region, status, categoryType, categoryRange, gender }, { page, limit });
+    // Marcador de stream: pide también los privados (fase de prueba).
+    const includePrivate = req.query.include_private === "1";
+
+    const { rows, total } = await repo.list({ q, region, status, categoryType, categoryRange, gender, includePrivate }, { page, limit });
 
     return res.json({
       ok: true,
@@ -388,6 +391,8 @@ router.get(
           best_of_sets: m.best_of_sets,
           played_at: formatTimestamp(m.played_at),
           set_scores: m.set_scores ?? null,
+          // Mesa asignada (null si no tiene): el marcador de stream lista solo los partidos en mesa.
+          table_number: m.table_number ?? null,
         })),
       },
     });
