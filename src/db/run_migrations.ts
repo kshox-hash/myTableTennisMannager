@@ -111,6 +111,7 @@ const INCREMENTAL = [
   "103_tournament_counts_myttm.sql",
   "104_account_links.sql",
   "105_account_link_requests.sql",
+  "106_server_metrics.sql",
 ];
 
 export async function runMigrations(): Promise<void> {

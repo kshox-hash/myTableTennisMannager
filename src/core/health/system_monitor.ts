@@ -6,6 +6,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { monitorEventLoopDelay } from "perf_hooks";
 import DB from "../../db/db_configuration";
+import { recordHit } from "./metrics_recorder";
 
 export type Level = "ok" | "warn" | "bad";
 const level = (value: number, warn: number, bad: number): Level => (value >= bad ? "bad" : value >= warn ? "warn" : "ok");
@@ -37,7 +38,9 @@ export function requestMonitor(_req: Request, res: Response, next: NextFunction)
   const start = process.hrtime.bigint();
   res.on("finish", () => {
     const now = Date.now();
-    hits.push({ at: now, ms: Number(process.hrtime.bigint() - start) / 1e6, error: res.statusCode >= 500 });
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    hits.push({ at: now, ms, error: res.statusCode >= 500 });
+    recordHit(_req, ms, res.statusCode);
     prune(now);
   });
   next();

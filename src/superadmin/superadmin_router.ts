@@ -17,6 +17,7 @@ import { createDemoAccount, deleteDemoAccount, deleteTrialAccount, demoPassword,
 import { mailConfigured, sendMail } from "../core/mailer";
 import { trialAccessEmail } from "../emails/trial_access";
 import { systemStatus } from "../core/health/system_monitor";
+import { readMetrics } from "../core/health/metrics_recorder";
 
 const router = Router();
 const repo = new SuperadminRepository();
@@ -207,6 +208,24 @@ router.get(
   "/system-status",
   asyncHandler(async (_req, res) => {
     return res.json({ ok: true, data: await systemStatus() });
+  })
+);
+
+// GET /api/v1/superadmin/metrics?hours=24[&format=csv] — registro por minuto
+// del servidor (consultas, tiempos, procesador, memoria, base, caché).
+router.get(
+  "/metrics",
+  asyncHandler(async (req, res) => {
+    const hours = Math.min(24 * 120, Math.max(1, Number(req.query.hours) || 24));
+    const rows = await readMetrics(hours);
+    if (req.query.format !== "csv") return res.json({ ok: true, data: rows });
+    const cols = ["minute", "requests", "errors", "p50_ms", "p95_ms", "p99_ms", "max_ms", "cpu_pct", "rss_mb", "heap_mb", "loop_p99_ms", "db_max_busy", "db_max_wait", "cache_hits", "cache_misses", "cache_shared", "clients", "live_tournaments"];
+    const top = (r: any) => (r.top_routes ?? []).slice(0, 5).map((t: any) => `${t.route} ${t.n}x ${t.avg_ms}ms`).join(" | ");
+    const csv = [[...cols, "top_routes"].join(","), ...rows.map((r: any) => [...cols.map((c) => r[c]), `"${top(r).replace(/"/g, "'")}"`].join(","))].join("\n");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="myttm-servidor-${hours}h.csv"`);
+    // BOM al inicio: Excel lo abre con tildes bien.
+    return res.send("﻿" + csv);
   })
 );
 

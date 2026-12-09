@@ -27,6 +27,10 @@ export function blockedForExpiredTrial(req: Request): boolean {
   return !ALLOWED_WHEN_EXPIRED.some((re) => re.test(url));
 }
 
+type UserRow = { email: string; role: DbRole; trial_expired: boolean };
+const USER_CHECK_MS = 10_000;
+const userCheck = new Map<string, { at: number; row: UserRow }>();
+
 export function authRequired(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? "";
   const [type, token] = header.split(" ");
@@ -74,16 +78,31 @@ export function authRequired(req: Request, res: Response, next: NextFunction) {
   // jugador en organizador, puede crear campeonatos al instante (antes el
   // token viejo seguía diciendo "player" y recibía "Acceso denegado" hasta
   // cerrar sesión y volver a entrar).
-  DB.getPool()
-    .query<{ email: string; role: DbRole; trial_expired: boolean }>(
+  // Lecturas: el mismo usuario se revisa en la base a lo más cada 10 s (las
+  // pantallas abiertas consultan cada 4 s y esto era una lectura extra en cada
+  // una). Los cambios (POST/PATCH/...) siempre revisan en el momento.
+  const isRead = READ_METHODS.has(req.method);
+  const known = isRead ? userCheck.get(req.user!.id_user) : undefined;
+  const lookup: Promise<UserRow | undefined> =
+    known && Date.now() - known.at < USER_CHECK_MS
+      ? Promise.resolve(known.row)
+      : DB.getPool()
+    .query<UserRow>(
       `SELECT u.email, r.name AS role,
               (u.trial_expires_at IS NOT NULL AND u.trial_expires_at < now()) AS trial_expired
        FROM users u JOIN roles r ON r.id_role = u.id_role
        WHERE u.id_user = $1 AND u.deleted_at IS NULL`,
       [req.user!.id_user]
     )
-    .then((r) => {
-      const row = r.rows[0];
+          .then((r) => {
+            const row = r.rows[0];
+            if (userCheck.size > 20_000) userCheck.clear();
+            if (row) userCheck.set(req.user!.id_user, { at: Date.now(), row });
+            else userCheck.delete(req.user!.id_user);
+            return row;
+          });
+  lookup
+    .then((row) => {
       if (!row) {
         return res.status(401).json({
           ok: false,

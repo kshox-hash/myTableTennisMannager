@@ -7,6 +7,7 @@ import { requireRole } from "../middlewares/require_role_middleware";
 import { PlayerRepository } from "./player_repository";
 import { dismissCelebration, getCelebrationForCategory, getPendingCelebrations } from "./celebrations";
 import { getLiveSummary } from "./live_summary";
+import { sharedCache } from "../core/http/shared_cache";
 
 const router = Router();
 const repo   = new PlayerRepository();
@@ -139,6 +140,8 @@ router.get(
   "/tournament/:id_tournament/matches",
   authRequired,
   requireRole(["admin", "player"]),
+  // Lo mismo para todos los jugadores (no depende de quién pregunta): se comparte 2 s.
+  sharedCache(2000),
   asyncHandler(async (req, res) => {
     const status = req.query.status as "all" | "scheduled" | "live" | "finished" | undefined;
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;

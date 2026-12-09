@@ -4,8 +4,15 @@ import { PublicTournamentRepository } from "./public_tournament_repository";
 import { RankingRepository } from "../../ranking/ranking_repository";
 import { ittfPointsByCategorySql } from "../../ranking/ittf_points";
 import DB from "../../db/db_configuration";
+import { sharedCache } from "../../core/http/shared_cache";
 
 const router = Router();
+
+// Lecturas públicas: no dependen de quién pregunta, se comparten unos segundos
+// (ver shared_cache). Solo bajo /public: por este router pasan también rutas
+// de organizador que NO se deben compartir. El detalle de un partido (marcador
+// del stream, consulta cada 1 s) dura 1 s; el resto 2 s.
+router.use("/public", sharedCache((req) => (req.originalUrl.includes("/public/matches/") ? 1000 : 2000)));
 const repo = new PublicTournamentRepository();
 const rankingRepo = new RankingRepository();
 

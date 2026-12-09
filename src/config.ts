@@ -4,6 +4,7 @@ import helmet  from "helmet";
 import cors from "cors";
 import compression from "compression";
 import { requestMonitor } from "./core/health/system_monitor";
+import { clearSharedCacheOnWrite } from "./core/http/shared_cache";
 import { writeGate } from "./middlewares/write_gate";
 
 export default (app : express.Express) => {
@@ -19,6 +20,8 @@ export default (app : express.Express) => {
     // Tráfico para "Estado del sistema" (súper usuario): cuenta cada
     // petición, cuánto tardó y si fue error del servidor. Solo en memoria.
     app.use(requestMonitor);
+    // Un cambio que salió bien borra las respuestas compartidas (ver shared_cache).
+    app.use(clearSharedCacheOnWrite);
 
     // gzip de las respuestas JSON: antes ninguna iba comprimida (ej. los
     // partidos de un torneo, 85 KB → ~10 KB). Lo que más se nota en el

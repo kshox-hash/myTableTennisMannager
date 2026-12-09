@@ -13,6 +13,7 @@ import { runMigrations } from "./db/run_migrations";
 import DB from "./db/db_configuration";
 import { loadSuperadmins } from "./core/constants/roles";
 import { cleanupExpiredDemos } from "./demo/demo_seeder";
+import { startMetricsRecorder } from "./core/health/metrics_recorder";
 
 class Server {
     private app : express.Express;
@@ -27,6 +28,8 @@ class Server {
         await runMigrations();
         // Súper usuarios agregados desde el panel (se refresca cada minuto).
         await loadSuperadmins(DB.getPool());
+        // Registro por minuto de cómo se porta el servidor (tabla server_metrics).
+        startMetricsRecorder();
         setInterval(() => void loadSuperadmins(DB.getPool()), 60_000).unref();
         // Cuentas demo vencidas: se borran con todo lo que crearon (cada hora).
         const sweepDemos = () => void cleanupExpiredDemos().catch((e) => console.error("[demo] limpieza", e));
