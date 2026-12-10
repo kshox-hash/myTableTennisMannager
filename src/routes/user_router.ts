@@ -17,6 +17,9 @@ const controller = new UserController(service);
 // GET /api/v1/users/me
 userRouter.get("/me", authRequired, asyncHandler(controller.me));
 
+// PUT /api/v1/users/me/avatar-frame — ponerse o sacarse un marco de avatar
+userRouter.put("/me/avatar-frame", authRequired, asyncHandler(controller.setAvatarFrame));
+
 // GET /api/v1/users/me/stats
 userRouter.get("/me/stats", authRequired, asyncHandler(controller.stats));
 

@@ -40,6 +40,9 @@ export type UserProfileDB = {
   // sigue usando la de jugador (ORGANIZER_AVATAR_SQL en
   // public_tournament_repository.ts).
   organizer_avatar_url: string | null;
+  // Marco de avatar de regalo: el puesto (null = sin marco) y los que ganó.
+  avatar_frame: string | null;
+  avatar_frames_owned: string[];
   // Colores de los documentos del organizador (#rrggbb), null = por defecto.
   doc_color_primary: string | null;
   doc_color_accent: string | null;

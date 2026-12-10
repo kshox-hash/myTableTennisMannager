@@ -15,6 +15,17 @@ export class UserController {
     return res.json({ ok: true, data: result.data });
   };
 
+  // PUT /api/v1/users/me/avatar-frame { frame: "cordillera" | null }
+  setAvatarFrame = async (req: Request, res: Response) => {
+    const raw = req.body?.frame;
+    const frame = typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 40) : null;
+    const result = await this.service.setAvatarFrame(req.user!.id_user, frame);
+    if (!result.ok) {
+      return res.status(400).json({ ok: false, message: "No tienes ese marco." });
+    }
+    return res.json({ ok: true, data: result.data });
+  };
+
   // GET /api/v1/users/me/stats
   stats = async (req: Request, res: Response) => {
     const result = await this.service.getStats(req.user!.id_user);

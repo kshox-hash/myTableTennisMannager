@@ -112,6 +112,17 @@ export class UserRepository {
     return res.rows[0]?.avatar_url ?? null;
   }
 
+  // Marco de avatar puesto (null = sin marco). Solo se puede poner uno de los
+  // que tiene ganados: si no lo tiene, no cambia nada y devuelve false.
+  async setAvatarFrame(id_user: string, frame: string | null): Promise<boolean> {
+    const res = await this.pool.query(
+      `UPDATE users SET avatar_frame = $1
+        WHERE id_user = $2 AND ($1::text IS NULL OR $1 = ANY(avatar_frames_owned))`,
+      [frame, id_user]
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
   // Foto pública de ORGANIZADOR — separada de la de jugador (ver 055_organizer_avatar.sql).
   async setOrganizerAvatarUrl(id_user: string, url: string | null): Promise<UserProfileDB | null> {
     await this.pool.query(`UPDATE users SET organizer_avatar_url = $1 WHERE id_user = $2`, [url, id_user]);
@@ -163,6 +174,8 @@ export class UserRepository {
         u.created_at::text,
         u.avatar_url,
         u.organizer_avatar_url,
+        u.avatar_frame,
+        u.avatar_frames_owned,
         u.public_ranking_enabled
       FROM users u
       JOIN roles r ON r.id_role = u.id_role

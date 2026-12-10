@@ -108,7 +108,7 @@ export async function myRequests(userId: string) {
 }
 
 /** Cómo quedó, y si ya se había respondido antes (p. ej. en otro dispositivo). */
-export type LinkAnswer = { status: "accepted" | "rejected"; already: boolean };
+export type LinkAnswer = { status: "accepted" | "rejected"; already: boolean; gift_frame?: string | null };
 
 export async function respondRequest(userId: string, requestId: string, accept: boolean): Promise<LinkAnswer> {
   const pool = DB.getPool();
@@ -138,10 +138,11 @@ export async function respondRequest(userId: string, requestId: string, accept: 
     );
     return u.rowCount ? { status: "rejected", already: false } : settled((await read())?.status);
   }
+  let gift_frame: string | null = null;
   try {
     // Se marca aceptada en la MISMA transacción del enlace: si algo lo impide
     // (p. ej. está en una mesa), la solicitud sigue pendiente para reintentar.
-    await linkAccount(r.id_tournament, r.id_walkin, userId, r.email, r.requested_by, async (c) => {
+    const plan = await linkAccount(r.id_tournament, r.id_walkin, userId, r.email, r.requested_by, async (c) => {
       const u = await c.query(
         `UPDATE account_link_requests SET status = 'accepted', decided_at = NOW()
           WHERE id_request = $1 AND id_account = $2 AND status = 'pending'`,
@@ -149,11 +150,12 @@ export async function respondRequest(userId: string, requestId: string, accept: 
       );
       if (!u.rowCount) throw new LinkError(409, "Esta solicitud ya no está disponible.");
     });
+    gift_frame = plan.gift_frame ?? null;
   } catch (err) {
     // Otro dispositivo respondió mientras tanto (aquí no se cambió nada).
     const now = err instanceof LinkError ? (await read())?.status : "pending";
     if (now === "pending") throw err;
     return settled(now);
   }
-  return { status: "accepted", already: false };
+  return { status: "accepted", already: false, gift_frame };
 }

@@ -65,6 +65,8 @@ export type LinkPlan = {
   walkin: { id_user: string; name: string; id_club: string | null };
   account: { id_user: string; name: string; email: string; club_name: string | null; id_club: string | null };
   categories: string[];
+  /** Marco de regalo que se ganó al vincular (para festejarlo), o null. */
+  gift_frame?: string | null;
 };
 
 type PersonRow = { id_user: string; email: string; first_name: string | null; last_name: string | null; id_club: string | null; club_name: string | null };
@@ -246,6 +248,38 @@ async function lockMatches(c: PoolClient, tournamentId: string, userId: string) 
   }
 }
 
+/** Regalo del campeonato al vincular: el marco queda ganado y puesto (si no llevaba otro). */
+async function giveGiftFrame(c: PoolClient, tournamentId: string, accountId: string): Promise<string | null> {
+  const r = await c.query<{ frame: string }>(
+    `UPDATE users u
+        SET avatar_frames_owned = array_append(u.avatar_frames_owned, t.gift_avatar_frame),
+            avatar_frame = COALESCE(u.avatar_frame, t.gift_avatar_frame)
+       FROM tournaments t
+      WHERE t.id_tournament = $1 AND t.gift_avatar_frame IS NOT NULL
+        AND u.id_user = $2 AND NOT (t.gift_avatar_frame = ANY(u.avatar_frames_owned))
+      RETURNING t.gift_avatar_frame AS frame`,
+    [tournamentId, accountId]
+  );
+  return r.rows[0]?.frame ?? null;
+}
+
+/** Desenlace (la mesa se equivocó de persona): se quita el regalo, salvo que
+ *  lo tenga por otro enlace vigente en un campeonato con el mismo marco. */
+async function takeGiftFrame(c: PoolClient, tournamentId: string, accountId: string): Promise<void> {
+  await c.query(
+    `UPDATE users u
+        SET avatar_frames_owned = array_remove(u.avatar_frames_owned, t.gift_avatar_frame),
+            avatar_frame = NULLIF(u.avatar_frame, t.gift_avatar_frame)
+       FROM tournaments t
+      WHERE t.id_tournament = $1 AND t.gift_avatar_frame IS NOT NULL AND u.id_user = $2
+        AND NOT EXISTS (
+          SELECT 1 FROM account_links l JOIN tournaments t2 ON t2.id_tournament = l.id_tournament
+           WHERE l.id_account = $2 AND l.undone_at IS NULL AND l.id_tournament <> $1
+             AND t2.gift_avatar_frame = t.gift_avatar_frame)`,
+    [tournamentId, accountId]
+  );
+}
+
 export async function linkAccount(tournamentId: string, walkinId: string, accountId: string, email: string, by: string, also?: (c: PoolClient) => Promise<void>): Promise<LinkPlan> {
   const plan = await inTransaction(tournamentId, async (c) => {
     await lockMatches(c, tournamentId, walkinId);
@@ -269,8 +303,9 @@ export async function linkAccount(tournamentId: string, walkinId: string, accoun
        VALUES ($1, $2, $3, $4::uuid[], $5::uuid[], $6)`,
       [tournamentId, walkinId, accountId, p.categories, clubCats, by]
     );
+    const gift_frame = await giveGiftFrame(c, tournamentId, accountId);
     await new ActivityLogRepository().record(tournamentId, by, "account_linked", `${p.walkin.name} → ${p.account.name} (${p.account.email})`, c);
-    return p;
+    return { ...p, gift_frame };
   });
   // Aparte: si el aviso falla, el enlace ya quedó hecho igual.
   await new NotificationsRepository()
@@ -335,6 +370,7 @@ export async function unlinkAccount(tournamentId: string, linkId: string, by: st
     }
     await move(c, tournamentId, l.id_account, l.id_walkin, cats);
     await c.query(`UPDATE account_links SET undone_at = NOW(), undone_by = $2 WHERE id_link = $1`, [linkId, by]);
+    await takeGiftFrame(c, tournamentId, l.id_account);
     const names = await c.query<{ id_user: string; first_name: string | null; last_name: string | null }>(
       `SELECT id_user, first_name, last_name FROM users WHERE id_user = ANY($1::uuid[])`,
       [[l.id_walkin, l.id_account]]

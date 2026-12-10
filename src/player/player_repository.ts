@@ -15,6 +15,8 @@ export type NextMatch = {
   opponent_email:  string | null;
   // Foto del rival (null = sin foto: la app muestra su identicon).
   opponent_avatar_url: string | null;
+  // Marco de avatar de regalo que lleva puesto el rival (null = sin marco).
+  opponent_avatar_frame: string | null;
   opponent_club: string | null;
   table_number:    number | null;
   status:          string;
@@ -114,6 +116,7 @@ export class PlayerRepository {
            ) AS opponent_name,
            opp.email AS opponent_email,
            opp.avatar_url AS opponent_avatar_url,
+           opp.avatar_frame AS opponent_avatar_frame,
            oppcl.name AS opponent_club,
            gm.table_number,
            gm.status,
@@ -152,6 +155,7 @@ export class PlayerRepository {
            ) AS opponent_name,
            opp.email AS opponent_email,
            opp.avatar_url AS opponent_avatar_url,
+           opp.avatar_frame AS opponent_avatar_frame,
            oppcl.name AS opponent_club,
            bm.table_number,
            bm.status,
@@ -320,6 +324,7 @@ export class PlayerRepository {
            opp.id_user AS opponent_id,
            COALESCE(NULLIF(TRIM(opp.first_name || ' ' || opp.last_name), ''), 'Jugador sin nombre') AS opponent_name,
            opp.avatar_url AS opponent_avatar_url,
+           opp.avatar_frame AS opponent_avatar_frame,
            oppcl.name AS opponent_club,
            CASE WHEN gm.player1_id = ANY($1::uuid[]) THEN 'player1' ELSE 'player2' END AS my_slot,
            COALESCE(NULLIF(TRIM(ref.first_name || ' ' || ref.last_name), ''), 'Jugador sin nombre') AS referee_name
@@ -345,6 +350,7 @@ export class PlayerRepository {
            opp.id_user AS opponent_id,
            COALESCE(NULLIF(TRIM(opp.first_name || ' ' || opp.last_name), ''), 'Jugador sin nombre') AS opponent_name,
            opp.avatar_url AS opponent_avatar_url,
+           opp.avatar_frame AS opponent_avatar_frame,
            oppcl.name AS opponent_club,
            CASE WHEN bm.player1_id = ANY($1::uuid[]) THEN 'player1' ELSE 'player2' END AS my_slot,
            COALESCE(NULLIF(TRIM(ref.first_name || ' ' || ref.last_name), ''), 'Jugador sin nombre') AS referee_name

@@ -158,6 +158,38 @@ router.patch(
   })
 );
 
+// MARCO DE REGALO (solo superadmin): quien vincule su cuenta en este
+// campeonato se gana ese marco de avatar (ej. Interclubes → "cordillera").
+// null = no regala nada. Ver giveGiftFrame en admin/account_link.ts.
+const giftFrameSchema = z.object({ frame: z.enum(["cordillera"]).nullable() });
+
+router.get(
+  "/admin/tournaments/:id_tournament/gift-frame",
+  authRequired,
+  requireRole("superadmin"),
+  asyncHandler(async (req, res) => {
+    const r = await DB.getPool().query(`SELECT gift_avatar_frame FROM tournaments WHERE id_tournament = $1`, [String(req.params.id_tournament)]);
+    if (!r.rows[0]) return res.status(404).json({ ok: false, message: "Campeonato no encontrado" });
+    return res.json({ ok: true, data: { frame: r.rows[0].gift_avatar_frame } });
+  })
+);
+
+router.patch(
+  "/admin/tournaments/:id_tournament/gift-frame",
+  authRequired,
+  requireRole("superadmin"),
+  validateBody(giftFrameSchema),
+  asyncHandler(async (req, res) => {
+    const { frame } = req.body as z.infer<typeof giftFrameSchema>;
+    const r = await DB.getPool().query(
+      `UPDATE tournaments SET gift_avatar_frame = $2 WHERE id_tournament = $1 RETURNING gift_avatar_frame`,
+      [String(req.params.id_tournament), frame]
+    );
+    if (!r.rows[0]) return res.status(404).json({ ok: false, message: "Campeonato no encontrado" });
+    return res.json({ ok: true, data: { frame: r.rows[0].gift_avatar_frame } });
+  })
+);
+
 router.post(
   "/admin/tournaments/:id_tournament/ranking",
   authRequired,

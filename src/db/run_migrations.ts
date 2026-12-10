@@ -112,6 +112,7 @@ const INCREMENTAL = [
   "104_account_links.sql",
   "105_account_link_requests.sql",
   "106_server_metrics.sql",
+  "107_avatar_frames.sql",
 ];
 
 export async function runMigrations(): Promise<void> {

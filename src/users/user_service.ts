@@ -45,6 +45,13 @@ export class UserService {
     return ok(user);
   }
 
+  // Ponerse o sacarse el marco de avatar (solo uno de los que tiene ganados).
+  async setAvatarFrame(id_user: string, frame: string | null): Promise<Result<{ avatar_frame: string | null }, "FRAME_NOT_OWNED">> {
+    const done = await this.repo.setAvatarFrame(id_user, frame);
+    if (!done) return fail("FRAME_NOT_OWNED");
+    return ok({ avatar_frame: frame });
+  }
+
   async updateProfile(
     id_user: string,
     input: UpdateProfileDTO
@@ -77,6 +84,8 @@ export class UserService {
       // bandera junto al nombre en la ficha del jugador.
       country: user.country ?? null,
       avatar_url: user.avatar_url,
+      // Marco de avatar de regalo que lleva puesto (null = sin marco).
+      avatar_frame: user.avatar_frame ?? null,
       // Datos de presentación para la ficha (sin fecha de nacimiento ni contacto).
       dominant_hand: user.dominant_hand ?? null,
       forehand_rubber: user.forehand_rubber ?? null,
