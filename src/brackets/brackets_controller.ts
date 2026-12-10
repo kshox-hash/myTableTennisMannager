@@ -116,6 +116,14 @@ export class BracketsController {
       return res.status(400).json({ ok: false, message: result.error });
     }
 
+    // ?id_group=: solo ese grupo (la app, cuando muestra solo "mi grupo", no
+    // necesita bajar los 40 de la categoría cada 4 s). El resto de los datos
+    // (clasificados por grupo, plata) se calcula igual con todos.
+    const onlyGroup = typeof req.query.id_group === "string" ? req.query.id_group.trim() : "";
+    if (onlyGroup) {
+      result.data.groups = result.data.groups.filter((g: { id_group?: string }) => g.id_group === onlyGroup);
+    }
+
     // La asistencia es de la mesa de control: esta ruta también la usan jugadores.
     if (req.user?.role !== "admin" && req.user?.role !== "superadmin") {
       for (const group of result.data.groups) {

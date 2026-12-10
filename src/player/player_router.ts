@@ -170,6 +170,29 @@ router.get(
   })
 );
 
+// GET /api/v1/player/matches?ids=group:<uuid>,bracket:<uuid>,... — varios
+// partidos en una sola consulta ("Partidos guardados" de la app). Máx. 20.
+// Responde la lista de los que existen; los que no, no vuelven.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+router.get(
+  "/matches",
+  authRequired,
+  requireRole(["admin", "player"]),
+  asyncHandler(async (req, res) => {
+    const raw = typeof req.query.ids === "string" ? req.query.ids.split(",") : [];
+    const items: { match_type: "group" | "bracket"; id_match: string }[] = [];
+    for (const r of raw) {
+      const [t, id] = r.trim().split(":");
+      if ((t === "group" || t === "bracket") && id && UUID_RE.test(id)) items.push({ match_type: t, id_match: id });
+    }
+    if (items.length > 20) {
+      return res.status(400).json({ ok: false, message: "Máximo 20 partidos por consulta" });
+    }
+    const data = items.length ? await repo.getMatchDetails(items, req.user!.id_user) : [];
+    return res.json({ ok: true, data });
+  })
+);
+
 // GET /api/v1/player/user/:id_user/matches — historial público de un jugador
 router.get(
   "/user/:id_user/matches",

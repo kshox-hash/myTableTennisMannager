@@ -28,6 +28,9 @@ userRouter.get(
   asyncHandler(controller.adminSearchPlayers)
 );
 
+// GET /api/v1/users/find?q= — "Buscar jugador" de la app: nombre o correo exacto (sin devolver correos)
+userRouter.get("/find", authRequired, asyncHandler(controller.findPlayers));
+
 // GET /api/v1/users/lookup?email= — buscador de la barra (jugador y admin), match exacto
 userRouter.get("/lookup", authRequired, asyncHandler(controller.lookupByEmail));
 

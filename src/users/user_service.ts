@@ -1,5 +1,5 @@
 import { UserRepository } from "./user_repository";
-import type { UserProfileDB, PlayerStatsDB, UserSearchRow, UserLookupRow } from "./dto/user_dto";
+import type { UserProfileDB, PlayerStatsDB, UserSearchRow, UserLookupRow, PlayerFindRow } from "./dto/user_dto";
 import type { UpdateProfileDTO, QuickCreatePlayerDTO } from "./schema/user_schema";
 import { type Result, ok, fail } from "../core/constants/result";
 import {
@@ -128,6 +128,13 @@ export class UserService {
 
     const data = await this.repo.searchPlayers(trimmed, 20, forReferee);
     return ok(data);
+  }
+
+  // Buscar jugador (cualquier usuario logueado): por nombre o correo exacto.
+  async findPlayers(q: string): Promise<Result<PlayerFindRow[], "QUERY_TOO_SHORT">> {
+    const trimmed = q.trim().slice(0, 80);
+    if (trimmed.length < 2) return fail("QUERY_TOO_SHORT");
+    return ok(await this.repo.findPlayers(trimmed));
   }
 
   async lookupByEmail(email: string): Promise<Result<UserLookupRow, "INVALID_EMAIL" | "NOT_FOUND">> {

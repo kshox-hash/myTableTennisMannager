@@ -73,6 +73,10 @@ export default (app : express.Express) => {
         // El permiso (OPTIONS) se recuerda 2 horas: sin esto el navegador lo pedía
         // de nuevo cada 5 segundos, un viaje extra por cada consulta.
         maxAge: 7200,
+        // La app (versión web) necesita leer la huella de la respuesta para
+        // preguntar "¿cambió?" (304) y abrir pantallas al instante; el
+        // navegador la esconde si no se permite acá.
+        exposedHeaders: ["ETag"],
         origin(origin, callback) {
             // Sin header Origin (curl, apps móviles, server-to-server) — permitir.
             if (!origin || allowedOrigins.includes(origin.replace(/\/+$/, ""))) {

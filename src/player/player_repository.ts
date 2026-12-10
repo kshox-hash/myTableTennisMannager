@@ -669,8 +669,8 @@ export class PlayerRepository {
   // id_user (opcional): quien mira. Si juega en dobles, su pareja se presenta
   // como él (igual que en el resto de endpoints del jugador, ver asMe): así la
   // app reconoce "¡Ganaste!" también en dobles.
-  async getMatchDetail(matchType: "group" | "bracket", id_match: string, id_user?: string) {
-    const query =
+  private matchDetailSql(matchType: "group" | "bracket") {
+    return (
       matchType === "group"
         ? `
       SELECT
@@ -700,7 +700,7 @@ export class PlayerRepository {
       LEFT JOIN users p2 ON p2.id_user = gm.player2_id
       LEFT JOIN clubs p2cl ON p2cl.id_club = p2.id_club
       LEFT JOIN users ref ON ref.id_user = gm.referee_id
-      WHERE gm.id_match = $1
+      WHERE gm.id_match = ANY($1::uuid[])
     `
         : `
       SELECT
@@ -730,13 +730,29 @@ export class PlayerRepository {
       LEFT JOIN users p2 ON p2.id_user = bm.player2_id
       LEFT JOIN clubs p2cl ON p2cl.id_club = p2.id_club
       LEFT JOIN users ref ON ref.id_user = bm.referee_id
-      WHERE bm.id_match = $1
-    `;
-    const res = await this.pool.query(query, [id_match]);
+      WHERE bm.id_match = ANY($1::uuid[])
+    `
+    );
+  }
+
+  async getMatchDetail(matchType: "group" | "bracket", id_match: string, id_user?: string) {
+    const res = await this.pool.query(this.matchDetailSql(matchType), [[id_match]]);
     const row = res.rows[0] ?? null;
     if (!row || !id_user) return row;
     const ids = await this.myIds(id_user);
     return this.asMe([row], ids, id_user)[0];
+  }
+
+  // Varios partidos de una vez ("Partidos guardados"): una consulta por tipo
+  // en vez de una por partido. Los que no existen simplemente no vuelven.
+  async getMatchDetails(items: { match_type: "group" | "bracket"; id_match: string }[], id_user?: string) {
+    const rows: any[] = [];
+    for (const t of ["group", "bracket"] as const) {
+      const ids = items.filter((i) => i.match_type === t).map((i) => i.id_match);
+      if (ids.length) rows.push(...(await this.pool.query(this.matchDetailSql(t), [ids])).rows);
+    }
+    if (!rows.length || !id_user) return rows;
+    return this.asMe(rows, await this.myIds(id_user), id_user);
   }
 
   // Historial de partidos jugados de UN jugador puntual, cruzando todos sus

@@ -52,6 +52,16 @@ export class UserController {
     return res.json({ ok: true, data: result.data });
   };
 
+  // GET /api/v1/users/find?q= — "Buscar jugador": por nombre o correo exacto
+  findPlayers = async (req: Request, res: Response) => {
+    const q = typeof req.query.q === "string" ? req.query.q : "";
+    const result = await this.service.findPlayers(q);
+    if (!result.ok) {
+      return res.status(400).json({ ok: false, message: "Escribe al menos 2 letras" });
+    }
+    return res.json({ ok: true, data: result.data });
+  };
+
   // GET /api/v1/users/lookup?email= — cualquier usuario logueado busca un
   // jugador por su email exacto para abrir su ficha
   lookupByEmail = async (req: Request, res: Response) => {

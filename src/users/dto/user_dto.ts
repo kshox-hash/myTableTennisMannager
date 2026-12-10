@@ -66,6 +66,16 @@ export type UserLookupRow = {
   avatar_url: string | null;
 };
 
+// Buscador de jugadores por nombre (cualquier usuario logueado): solo lo que
+// ya es público en inscritos y ranking — nunca el email.
+export type PlayerFindRow = {
+  id_user: string;
+  first_name: string | null;
+  last_name: string | null;
+  avatar_url: string | null;
+  club_name: string | null;
+};
+
 export type PlayerStatsDB = {
   id_user: string;
   matches_played: number;

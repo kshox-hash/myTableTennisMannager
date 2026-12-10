@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { randomUUID } from "crypto";
 import DB from "../db/db_configuration";
-import type { UserProfileDB, PlayerStatsDB, UserSearchRow, UserLookupRow } from "./dto/user_dto";
+import type { UserProfileDB, PlayerStatsDB, UserSearchRow, UserLookupRow, PlayerFindRow } from "./dto/user_dto";
 import type { UpdateProfileDTO } from "./schema/user_schema";
 import { hashPassword } from "../bcrypt/bcrypt";
 import { ROLE_IDS } from "../core/constants/roles";
@@ -204,6 +204,29 @@ export class UserRepository {
     `;
 
     const res = await this.pool.query<UserSearchRow>(query, [`%${q}%`, limit, forReferee, `%${foldText(q)}%`]);
+    return res.rows;
+  }
+
+  // Buscador "Buscar jugador" de la app: por nombre o apellido (sin tildes ni
+  // mayúsculas) o por el correo EXACTO. Nunca compara por pedazos del correo
+  // ni lo devuelve, para no permitir sacar correos de otros.
+  async findPlayers(q: string, limit = 25): Promise<PlayerFindRow[]> {
+    const res = await this.pool.query<PlayerFindRow>(
+      `SELECT u.id_user, u.first_name, u.last_name, u.avatar_url, cl.name AS club_name
+       FROM users u
+       JOIN roles r ON r.id_role = u.id_role
+       LEFT JOIN clubs cl ON cl.id_club = u.id_club
+       WHERE r.name = 'player'
+         AND u.is_team = false
+         AND (
+           LOWER(u.email) = LOWER($1)
+           OR ${foldSql("TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, ''))")} LIKE $3
+           OR ${foldSql("COALESCE(u.last_name, '')")} LIKE $3
+         )
+       ORDER BY u.first_name NULLS LAST, u.last_name NULLS LAST
+       LIMIT $2`,
+      [q, limit, `%${foldText(q)}%`]
+    );
     return res.rows;
   }
 
