@@ -18,6 +18,11 @@ export type NextMatch = {
   // Marco de avatar de regalo que lleva puesto el rival (null = sin marco).
   opponent_avatar_frame: string | null;
   opponent_club: string | null;
+  // Escudo del club del rival (para el cartel del VS sin pedir la categoría entera).
+  opponent_club_crest: string | null;
+  // Cuántas veces ya jugaron contra este rival y cuántas ganó el jugador.
+  h2h_played: number;
+  h2h_won: number;
   table_number:    number | null;
   status:          string;
   group_name:      string | null;
@@ -64,6 +69,8 @@ export type PlayerDashboard = {
   other_next_matches: NextMatch[];
   active_enrollments: number;
   stats:              PlayerStats;
+  // Escudo del club del propio jugador (cartel del VS).
+  my_club_crest:      string | null;
 };
 
 export class PlayerRepository {
@@ -118,6 +125,7 @@ export class PlayerRepository {
            opp.avatar_url AS opponent_avatar_url,
            opp.avatar_frame AS opponent_avatar_frame,
            oppcl.name AS opponent_club,
+           oppcl.crest_image_url AS opponent_club_crest,
            gm.table_number,
            gm.status,
            cg.group_name,
@@ -157,6 +165,7 @@ export class PlayerRepository {
            opp.avatar_url AS opponent_avatar_url,
            opp.avatar_frame AS opponent_avatar_frame,
            oppcl.name AS opponent_club,
+           oppcl.crest_image_url AS opponent_club_crest,
            bm.table_number,
            bm.status,
            NULL::text AS group_name,
@@ -277,6 +286,44 @@ export class PlayerRepository {
       return (a.queue_position ?? Infinity) - (b.queue_position ?? Infinity);
     });
 
+    // Historial contra cada rival (para "Se han enfrentado N veces") y escudo
+    // propio: dos consultas chicas en vez de que el Inicio baje el historial
+    // entero y las categorías completas.
+    const rivals = [...new Set(allNext.map((m) => m.opponent_id).filter((x): x is string => !!x))];
+    const [h2h, myCrest] = await Promise.all([
+      rivals.length === 0
+        ? Promise.resolve({ rows: [] as { rival: string; played: string; won: string }[] })
+        : this.pool.query<{ rival: string; played: string; won: string }>(
+            `SELECT rival, COUNT(*) AS played, COUNT(*) FILTER (WHERE winner_id = ANY($1::uuid[])) AS won
+               FROM (
+                 SELECT CASE WHEN player1_id = ANY($1::uuid[]) THEN player2_id ELSE player1_id END AS rival, winner_id
+                   FROM group_matches
+                  WHERE status IN ('played', 'walkover')
+                    AND (player1_id = ANY($1::uuid[]) OR player2_id = ANY($1::uuid[]))
+                    AND (player1_id = ANY($2::uuid[]) OR player2_id = ANY($2::uuid[]))
+                 UNION ALL
+                 SELECT CASE WHEN player1_id = ANY($1::uuid[]) THEN player2_id ELSE player1_id END AS rival, winner_id
+                   FROM bracket_matches
+                  WHERE status IN ('played', 'walkover')
+                    AND (player1_id = ANY($1::uuid[]) OR player2_id = ANY($1::uuid[]))
+                    AND (player1_id = ANY($2::uuid[]) OR player2_id = ANY($2::uuid[]))
+               ) x
+              WHERE rival = ANY($2::uuid[])
+              GROUP BY rival`,
+            [ids, rivals]
+          ),
+      this.pool.query<{ crest: string | null }>(
+        `SELECT cl.crest_image_url AS crest FROM users u LEFT JOIN clubs cl ON cl.id_club = u.id_club WHERE u.id_user = $1`,
+        [id_user]
+      ),
+    ]);
+    const h2hBy = new Map(h2h.rows.map((r) => [r.rival, r]));
+    for (const m of allNext) {
+      const r = m.opponent_id ? h2hBy.get(m.opponent_id) : undefined;
+      m.h2h_played = Number(r?.played ?? 0);
+      m.h2h_won = Number(r?.won ?? 0);
+    }
+
     const next_match = allNext[0] ?? null;
     const other_next_matches = allNext.slice(1);
 
@@ -289,6 +336,7 @@ export class PlayerRepository {
       other_next_matches,
       active_enrollments: Number(enrollCount.rows[0]?.count ?? 0),
       stats: stats.rows[0] ?? defaultStats,
+      my_club_crest: myCrest.rows[0]?.crest ?? null,
     };
   }
 
@@ -766,7 +814,8 @@ export class PlayerRepository {
   // de cualquier jugador (no solo la propia).
   // offset: para paginar el historial (un jugador que juega todos los fines
   // de semana junta cientos de partidos; antes solo se veían los últimos 50).
-  async getPlayerMatchHistory(id_user: string, limit = 15, offset = 0) {
+  // id_tournament: solo los partidos de ese campeonato (recorrido de un podio).
+  async getPlayerMatchHistory(id_user: string, limit = 15, offset = 0, id_tournament: string | null = null) {
     const ids = await this.myIds(id_user);
     const query = `
       WITH matches AS (
@@ -792,6 +841,7 @@ export class PlayerRepository {
         LEFT JOIN clubs oppcl ON oppcl.id_club = opp.id_club
         WHERE (gm.player1_id = ANY($1::uuid[]) OR gm.player2_id = ANY($1::uuid[]))
           AND gm.status IN ('played', 'walkover')
+          AND ($4::uuid IS NULL OR t.id_tournament = $4::uuid)
 
         UNION ALL
 
@@ -817,12 +867,13 @@ export class PlayerRepository {
         LEFT JOIN clubs oppcl ON oppcl.id_club = opp.id_club
         WHERE (bm.player1_id = ANY($1::uuid[]) OR bm.player2_id = ANY($1::uuid[]))
           AND bm.status IN ('played', 'walkover')
+          AND ($4::uuid IS NULL OR t.id_tournament = $4::uuid)
       )
       SELECT * FROM matches
       ORDER BY played_at DESC NULLS LAST, id_match
       LIMIT $2 OFFSET $3
     `;
-    const res = await this.pool.query(query, [ids, Math.min(limit, 50), Math.max(offset, 0)]);
+    const res = await this.pool.query(query, [ids, Math.min(limit, 50), Math.max(offset, 0), id_tournament]);
     return this.asMe(res.rows, ids, id_user);
   }
 
