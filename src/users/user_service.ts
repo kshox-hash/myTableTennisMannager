@@ -16,6 +16,9 @@ const AVATAR_CONTENT_TYPES = ["image/webp", "image/jpeg", "image/png"];
 // que solo se cruza si alguien hace un PUT directo a la URL firmada con
 // basura — ahí se borra y se rechaza.
 const MAX_AVATAR_BYTES = 500 * 1024;
+// Marcos que las cuentas superadmin ven en "Mis marcos" y pueden ponerse sin
+// que se los regalen (para probarlos en vivo antes de entregarlos).
+const STAFF_FRAMES = ["diamante_fino"];
 // Un key fijo por usuario: subir de nuevo pisa la foto anterior, sin
 // acumular basura en el bucket. La extensión .webp calza con lo que manda
 // el navegador (canvas.toBlob a webp).
@@ -39,15 +42,20 @@ function computeAge(birthDate: string | null): number | null {
 export class UserService {
   constructor(private repo: UserRepository) {}
 
-  async getProfile(id_user: string): Promise<Result<UserProfileDB, "USER_NOT_FOUND">> {
+  async getProfile(id_user: string, superadmin = false): Promise<Result<UserProfileDB, "USER_NOT_FOUND">> {
     const user = await this.repo.findById(id_user);
     if (!user) return fail("USER_NOT_FOUND");
+    if (superadmin) {
+      const owned = user.avatar_frames_owned ?? [];
+      user.avatar_frames_owned = [...owned, ...STAFF_FRAMES.filter((f) => !owned.includes(f))];
+    }
     return ok(user);
   }
 
-  // Ponerse o sacarse el marco de avatar (solo uno de los que tiene ganados).
-  async setAvatarFrame(id_user: string, frame: string | null): Promise<Result<{ avatar_frame: string | null }, "FRAME_NOT_OWNED">> {
-    const done = await this.repo.setAvatarFrame(id_user, frame);
+  // Ponerse o sacarse el marco de avatar (solo uno de los que tiene ganados;
+  // los superadmin además tienen los STAFF_FRAMES sin que se los regalen).
+  async setAvatarFrame(id_user: string, frame: string | null, superadmin = false): Promise<Result<{ avatar_frame: string | null }, "FRAME_NOT_OWNED">> {
+    const done = await this.repo.setAvatarFrame(id_user, frame, superadmin ? STAFF_FRAMES : []);
     if (!done) return fail("FRAME_NOT_OWNED");
     return ok({ avatar_frame: frame });
   }

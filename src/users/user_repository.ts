@@ -114,11 +114,12 @@ export class UserRepository {
 
   // Marco de avatar puesto (null = sin marco). Solo se puede poner uno de los
   // que tiene ganados: si no lo tiene, no cambia nada y devuelve false.
-  async setAvatarFrame(id_user: string, frame: string | null): Promise<boolean> {
+  // extra: marcos que puede ponerse sin tenerlos ganados (superadmin).
+  async setAvatarFrame(id_user: string, frame: string | null, extra: string[] = []): Promise<boolean> {
     const res = await this.pool.query(
       `UPDATE users SET avatar_frame = $1
-        WHERE id_user = $2 AND ($1::text IS NULL OR $1 = ANY(avatar_frames_owned))`,
-      [frame, id_user]
+        WHERE id_user = $2 AND ($1::text IS NULL OR $1 = ANY(avatar_frames_owned) OR $1 = ANY($3::text[]))`,
+      [frame, id_user, extra]
     );
     return (res.rowCount ?? 0) > 0;
   }

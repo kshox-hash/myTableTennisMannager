@@ -6,7 +6,7 @@ export class UserController {
 
   // GET /api/v1/users/me
   me = async (req: Request, res: Response) => {
-    const result = await this.service.getProfile(req.user!.id_user);
+    const result = await this.service.getProfile(req.user!.id_user, req.user!.role === "superadmin");
 
     if (!result.ok) {
       return res.status(404).json({ ok: false, message: "Usuario no encontrado" });
@@ -19,7 +19,7 @@ export class UserController {
   setAvatarFrame = async (req: Request, res: Response) => {
     const raw = req.body?.frame;
     const frame = typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 40) : null;
-    const result = await this.service.setAvatarFrame(req.user!.id_user, frame);
+    const result = await this.service.setAvatarFrame(req.user!.id_user, frame, req.user!.role === "superadmin");
     if (!result.ok) {
       return res.status(400).json({ ok: false, message: "No tienes ese marco." });
     }
