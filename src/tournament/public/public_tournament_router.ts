@@ -5,6 +5,7 @@ import { RankingRepository } from "../../ranking/ranking_repository";
 import { ittfPointsByCategorySql } from "../../ranking/ittf_points";
 import DB from "../../db/db_configuration";
 import { sharedCache } from "../../core/http/shared_cache";
+import { categoryStandingsWithPoints } from "../../player/category_standings";
 
 const router = Router();
 
@@ -484,6 +485,17 @@ router.get(
     if (!data || (data.id_tournament && (await isDemoTournament(String(data.id_tournament))))) {
       return res.status(404).json({ ok: false, message: "Partido no encontrado" });
     }
+    return res.json({ ok: true, data });
+  })
+);
+
+// GET /api/v1/tournament/public/tournaments/:id_tournament/categories/:id_category/standings
+// Posiciones finales con puntos de ranking (pestaña Ranking de Comunidad,
+// agrupada por ronda). Mismo cálculo que la ruta del jugador.
+router.get(
+  "/public/tournaments/:id_tournament/categories/:id_category/standings",
+  asyncHandler(async (req, res) => {
+    const data = await categoryStandingsWithPoints(req.params.id_tournament, req.params.id_category);
     return res.json({ ok: true, data });
   })
 );
