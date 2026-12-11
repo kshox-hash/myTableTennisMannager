@@ -159,9 +159,10 @@ router.patch(
 );
 
 // MARCO DE REGALO (solo superadmin): quien vincule su cuenta en este
-// campeonato se gana ese marco de avatar (ej. Interclubes → "cordillera").
+// campeonato se gana ese marco de avatar (ej. Interclubes → "cordillera" o
+// "gran_amistoso").
 // null = no regala nada. Ver giveGiftFrame en admin/account_link.ts.
-const giftFrameSchema = z.object({ frame: z.enum(["cordillera"]).nullable() });
+const giftFrameSchema = z.object({ frame: z.enum(["cordillera", "gran_amistoso"]).nullable() });
 
 router.get(
   "/admin/tournaments/:id_tournament/gift-frame",
