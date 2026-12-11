@@ -16,9 +16,13 @@ const AVATAR_CONTENT_TYPES = ["image/webp", "image/jpeg", "image/png"];
 // que solo se cruza si alguien hace un PUT directo a la URL firmada con
 // basura — ahí se borra y se rechaza.
 const MAX_AVATAR_BYTES = 500 * 1024;
-// Marcos que las cuentas superadmin ven en "Mis marcos" y pueden ponerse sin
-// que se los regalen (para probarlos en vivo antes de entregarlos).
-const STAFF_FRAMES = ["myttm_paletas"];
+// Marcos libres: todos los jugadores los ven en "Mis marcos" y se los pueden
+// poner sin que se los regalen.
+const FREE_FRAMES = ["myttm_paletas"];
+// Marcos que solo las cuentas superadmin ven (para probarlos en vivo antes
+// de soltarlos).
+const STAFF_FRAMES: string[] = [];
+const extraFrames = (superadmin: boolean) => (superadmin ? [...FREE_FRAMES, ...STAFF_FRAMES] : FREE_FRAMES);
 // Un key fijo por usuario: subir de nuevo pisa la foto anterior, sin
 // acumular basura en el bucket. La extensión .webp calza con lo que manda
 // el navegador (canvas.toBlob a webp).
@@ -45,17 +49,15 @@ export class UserService {
   async getProfile(id_user: string, superadmin = false): Promise<Result<UserProfileDB, "USER_NOT_FOUND">> {
     const user = await this.repo.findById(id_user);
     if (!user) return fail("USER_NOT_FOUND");
-    if (superadmin) {
-      const owned = user.avatar_frames_owned ?? [];
-      user.avatar_frames_owned = [...owned, ...STAFF_FRAMES.filter((f) => !owned.includes(f))];
-    }
+    const owned = user.avatar_frames_owned ?? [];
+    user.avatar_frames_owned = [...owned, ...extraFrames(superadmin).filter((f) => !owned.includes(f))];
     return ok(user);
   }
 
-  // Ponerse o sacarse el marco de avatar (solo uno de los que tiene ganados;
-  // los superadmin además tienen los STAFF_FRAMES sin que se los regalen).
+  // Ponerse o sacarse el marco de avatar (uno de los que tiene ganados, los
+  // libres, y para los superadmin también los STAFF_FRAMES).
   async setAvatarFrame(id_user: string, frame: string | null, superadmin = false): Promise<Result<{ avatar_frame: string | null }, "FRAME_NOT_OWNED">> {
-    const done = await this.repo.setAvatarFrame(id_user, frame, superadmin ? STAFF_FRAMES : []);
+    const done = await this.repo.setAvatarFrame(id_user, frame, extraFrames(superadmin));
     if (!done) return fail("FRAME_NOT_OWNED");
     return ok({ avatar_frame: frame });
   }
