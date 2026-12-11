@@ -137,6 +137,8 @@ export class UserService {
       country: user.country,
       age: computeAge(user.birth_date),
       avatar_url: user.avatar_url,
+      // Marco de regalo que lleva puesto (la ficha lo muestra animado).
+      avatar_frame: user.avatar_frame ?? null,
     });
   }
 
