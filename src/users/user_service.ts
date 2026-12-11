@@ -18,7 +18,7 @@ const AVATAR_CONTENT_TYPES = ["image/webp", "image/jpeg", "image/png"];
 const MAX_AVATAR_BYTES = 500 * 1024;
 // Marcos libres: todos los jugadores los ven en "Mis marcos" y se los pueden
 // poner sin que se los regalen.
-const FREE_FRAMES = ["myttm_paletas"];
+const FREE_FRAMES = ["myttm_paletas", "gran_amistoso"];
 // Marcos que solo las cuentas superadmin ven (para probarlos en vivo antes
 // de soltarlos).
 const STAFF_FRAMES: string[] = [];
