@@ -18,7 +18,7 @@ const AVATAR_CONTENT_TYPES = ["image/webp", "image/jpeg", "image/png"];
 const MAX_AVATAR_BYTES = 500 * 1024;
 // Marcos que las cuentas superadmin ven en "Mis marcos" y pueden ponerse sin
 // que se los regalen (para probarlos en vivo antes de entregarlos).
-const STAFF_FRAMES = ["diamante_fino", "cordillera", "neon_rosa"];
+const STAFF_FRAMES = ["diamante_fino", "cordillera", "neon_rosa", "laurel_dorado", "cordillera_condor", "myttm_paletas"];
 // Un key fijo por usuario: subir de nuevo pisa la foto anterior, sin
 // acumular basura en el bucket. La extensión .webp calza con lo que manda
 // el navegador (canvas.toBlob a webp).
