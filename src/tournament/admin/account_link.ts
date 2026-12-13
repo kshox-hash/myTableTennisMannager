@@ -248,12 +248,12 @@ async function lockMatches(c: PoolClient, tournamentId: string, userId: string) 
   }
 }
 
-/** Regalo del campeonato al vincular: el marco queda ganado y puesto (si no llevaba otro). */
+/** Regalo del campeonato al vincular: el marco queda en
+ *  "Mis marcos"; se lo pone el jugador cuando quiera. */
 async function giveGiftFrame(c: PoolClient, tournamentId: string, accountId: string): Promise<string | null> {
   const r = await c.query<{ frame: string }>(
     `UPDATE users u
-        SET avatar_frames_owned = array_append(u.avatar_frames_owned, t.gift_avatar_frame),
-            avatar_frame = COALESCE(u.avatar_frame, t.gift_avatar_frame)
+        SET avatar_frames_owned = array_append(u.avatar_frames_owned, t.gift_avatar_frame)
        FROM tournaments t
       WHERE t.id_tournament = $1 AND t.gift_avatar_frame IS NOT NULL
         AND u.id_user = $2 AND NOT (t.gift_avatar_frame = ANY(u.avatar_frames_owned))
@@ -264,7 +264,8 @@ async function giveGiftFrame(c: PoolClient, tournamentId: string, accountId: str
 }
 
 /** Desenlace (la mesa se equivocó de persona): se quita el regalo, salvo que
- *  lo tenga por otro enlace vigente en un campeonato con el mismo marco. */
+ *  lo tenga por otro enlace vigente en un campeonato con el mismo marco o se
+ *  lo haya mandado el superadmin. */
 async function takeGiftFrame(c: PoolClient, tournamentId: string, accountId: string): Promise<void> {
   await c.query(
     `UPDATE users u
@@ -275,7 +276,10 @@ async function takeGiftFrame(c: PoolClient, tournamentId: string, accountId: str
         AND NOT EXISTS (
           SELECT 1 FROM account_links l JOIN tournaments t2 ON t2.id_tournament = l.id_tournament
            WHERE l.id_account = $2 AND l.undone_at IS NULL AND l.id_tournament <> $1
-             AND t2.gift_avatar_frame = t.gift_avatar_frame)`,
+             AND t2.gift_avatar_frame = t.gift_avatar_frame)
+        AND NOT EXISTS (
+          SELECT 1 FROM user_gifts g
+           WHERE g.id_user = $2 AND g.opened_at IS NOT NULL AND g.frame = t.gift_avatar_frame)`,
     [tournamentId, accountId]
   );
 }

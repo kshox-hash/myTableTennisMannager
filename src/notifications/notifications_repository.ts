@@ -49,6 +49,8 @@ export const PUSH_TYPES: ReadonlySet<string> = new Set([
   "organizer_invited",
   // La mesa quiere enlazar tu cuenta con un inscrito a mano: hay que aceptar.
   "account_link_request",
+  // El superadmin le mandó un regalo (ver gifts_repository.ts).
+  "gift_received",
   // Campeonato que sigues sin jugarlo (ver followers.ts).
   "followed_update",
 ]);
@@ -87,6 +89,7 @@ export type NotificationType =
   | "organizer_invited"
   | "organizer_removed"
   | "account_link_request"
+  | "gift_received"
   // Novedad de un campeonato que sigues como visita (no inscrito).
   | "followed_update";
 

@@ -16,6 +16,7 @@ import { UserService } from "../users/user_service";
 import { createDemoAccount, deleteDemoAccount, deleteTrialAccount, demoPassword, slugOf } from "../demo/demo_seeder";
 import { mailConfigured, sendMail } from "../core/mailer";
 import { trialAccessEmail } from "../emails/trial_access";
+import { GIFT_FRAMES, cancelGift, listSentGifts, sendGift } from "../gifts/gifts_repository";
 import { systemStatus } from "../core/health/system_monitor";
 import { readMetrics } from "../core/health/metrics_recorder";
 
@@ -761,6 +762,38 @@ router.patch(
     );
     if (r.rowCount === 0) return res.status(404).json({ ok: false, message: "Campeonato no encontrado" });
     return res.json({ ok: true, data: r.rows[0] });
+  })
+);
+
+// ── Regalos (marcos de avatar) ───────────────────────────────
+
+// GET /api/v1/superadmin/gifts — los últimos enviados, abiertos o no
+router.get(
+  "/gifts",
+  asyncHandler(async (_req, res) => res.json({ ok: true, data: await listSentGifts() }))
+);
+
+// POST /api/v1/superadmin/gifts — body { id_user, frame }. Se puede mandar
+// uno que ya tiene: solo vuelve a ver la caja.
+router.post(
+  "/gifts",
+  asyncHandler(async (req, res) => {
+    const p = z.object({ id_user: z.string().uuid(), frame: z.enum(GIFT_FRAMES) }).safeParse(req.body);
+    if (!p.success) return res.status(400).json({ ok: false, message: "Elige a quién y qué regalo" });
+    const sent = await sendGift(p.data.id_user, p.data.frame, req.user!.id_user);
+    if (!sent) return res.status(404).json({ ok: false, message: "Esa cuenta ya no existe" });
+    return res.status(201).json({ ok: true });
+  })
+);
+
+// DELETE /api/v1/superadmin/gifts/:id_gift — anular uno sin abrir
+router.delete(
+  "/gifts/:id_gift",
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id_gift);
+    const done = z.string().uuid().safeParse(id).success && (await cancelGift(id));
+    if (!done) return res.status(409).json({ ok: false, message: "Ya lo abrió: no se puede anular" });
+    return res.json({ ok: true });
   })
 );
 

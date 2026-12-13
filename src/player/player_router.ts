@@ -4,6 +4,7 @@ import { authRequired } from "../middlewares/auth_required_middleware";
 import { requireRole } from "../middlewares/require_role_middleware";
 import { PlayerRepository } from "./player_repository";
 import { dismissCelebration, getCelebrationForCategory, getPendingCelebrations } from "./celebrations";
+import { getPendingGifts, openGift } from "../gifts/gifts_repository";
 import { getLiveSummary } from "./live_summary";
 import { categoryStandingsWithPoints } from "./category_standings";
 import { sharedCache } from "../core/http/shared_cache";
@@ -238,6 +239,29 @@ router.post(
     const ok = await dismissCelebration(req.user!.id_user, req.params.id_notification);
     if (!ok) return res.status(404).json({ ok: false, message: "Celebración no encontrada" });
     return res.json({ ok: true, data: null });
+  })
+);
+
+// GET /api/v1/player/me/gifts — regalos sin abrir (la caja sale al entrar).
+router.get(
+  "/me/gifts",
+  authRequired,
+  requireRole(["admin", "player"]),
+  asyncHandler(async (req, res) => {
+    return res.json({ ok: true, data: await getPendingGifts(req.user!.id_user) });
+  })
+);
+
+// POST /api/v1/player/me/gifts/:id_gift/open — la abrió: el marco queda suyo.
+router.post(
+  "/me/gifts/:id_gift/open",
+  authRequired,
+  requireRole(["admin", "player"]),
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id_gift);
+    const data = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? await openGift(req.user!.id_user, id) : null;
+    if (!data) return res.status(404).json({ ok: false, message: "Este regalo ya no está disponible" });
+    return res.json({ ok: true, data });
   })
 );
 
