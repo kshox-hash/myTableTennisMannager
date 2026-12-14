@@ -18,7 +18,33 @@ const AVATAR_CONTENT_TYPES = ["image/webp", "image/jpeg", "image/png"];
 const MAX_AVATAR_BYTES = 500 * 1024;
 // Marcos libres: todos los jugadores los ven en "Mis marcos" y se los pueden
 // poner sin que se los regalen.
-const FREE_FRAMES = ["myttm_paletas", "gran_amistoso"];
+const CLUB_FRAMES = [
+  "club_asociacion_cordillera",
+  "club_halcones",
+  "club_independencia",
+  "club_la_casona",
+  "club_la_crew",
+  "club_la_legua",
+  "club_la_pintana",
+  "club_la_reina",
+  "club_macul",
+  "club_match_point",
+  "club_myttm_team",
+  "club_nido_condor",
+  "club_nusibell",
+  "club_paleta_barrio",
+  "club_penalolen",
+  "club_san_miguel",
+  "club_santiago",
+  "club_spin_maipu",
+  "club_spinhouse",
+  "club_tdm_pro",
+  "club_union_san_bernardo",
+  "club_walter_diaz",
+  "club_zero",
+];
+// CLUB_FRAMES: los básicos de cada club (sin efectos).
+const FREE_FRAMES = ["myttm_paletas", "gran_amistoso", ...CLUB_FRAMES];
 // Marcos que solo las cuentas superadmin ven (para probarlos en vivo antes
 // de soltarlos).
 const STAFF_FRAMES: string[] = [];
