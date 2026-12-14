@@ -19,6 +19,7 @@ export const GIFT_FRAMES = [
   "gato",
   "gata",
   "gatita",
+  "gatita_colgada",
 ] as const;
 
 export type PendingGift = { id_gift: string; frame: string };
