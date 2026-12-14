@@ -279,7 +279,9 @@ async function takeGiftFrame(c: PoolClient, tournamentId: string, accountId: str
              AND t2.gift_avatar_frame = t.gift_avatar_frame)
         AND NOT EXISTS (
           SELECT 1 FROM user_gifts g
-           WHERE g.id_user = $2 AND g.opened_at IS NOT NULL AND g.frame = t.gift_avatar_frame)`,
+           WHERE g.id_user = $2 AND g.opened_at IS NOT NULL AND g.frame = t.gift_avatar_frame)
+        AND NOT EXISTS (
+          SELECT 1 FROM frame_purchases p WHERE p.id_user = $2 AND p.frame = t.gift_avatar_frame)`,
     [tournamentId, accountId]
   );
 }

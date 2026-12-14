@@ -5,6 +5,7 @@ import { requireRole } from "../middlewares/require_role_middleware";
 import { PlayerRepository } from "./player_repository";
 import { dismissCelebration, getCelebrationForCategory, getPendingCelebrations } from "./celebrations";
 import { getPendingGifts, openGift } from "../gifts/gifts_repository";
+import { buyFrame, getPaletitas } from "../gifts/paletitas_repository";
 import { getLiveSummary } from "./live_summary";
 import { categoryStandingsWithPoints } from "./category_standings";
 import { sharedCache } from "../core/http/shared_cache";
@@ -262,6 +263,34 @@ router.post(
     const data = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? await openGift(req.user!.id_user, id) : null;
     if (!data) return res.status(404).json({ ok: false, message: "Este regalo ya no está disponible" });
     return res.json({ ok: true, data });
+  })
+);
+
+// GET /api/v1/player/me/paletitas — saldo y marcos que se pueden canjear.
+router.get(
+  "/me/paletitas",
+  authRequired,
+  requireRole(["admin", "player"]),
+  asyncHandler(async (req, res) => {
+    return res.json({ ok: true, data: await getPaletitas(req.user!.id_user) });
+  })
+);
+
+const BUY_ERRORS = {
+  NOT_FOR_SALE: "Este marco ya no se puede canjear",
+  ALREADY_OWNED: "Ya tienes este marco",
+  NOT_ENOUGH: "Todavía no te alcanzan las paletitas",
+} as const;
+
+// POST /api/v1/player/me/paletitas/buy/:frame — canjear un marco premium.
+router.post(
+  "/me/paletitas/buy/:frame",
+  authRequired,
+  requireRole(["admin", "player"]),
+  asyncHandler(async (req, res) => {
+    const r = await buyFrame(req.user!.id_user, String(req.params.frame));
+    if (!r.ok) return res.status(409).json({ ok: false, message: BUY_ERRORS[r.error] });
+    return res.json({ ok: true, data: { balance: r.balance } });
   })
 );
 

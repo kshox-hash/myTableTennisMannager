@@ -17,6 +17,7 @@ import { createDemoAccount, deleteDemoAccount, deleteTrialAccount, demoPassword,
 import { mailConfigured, sendMail } from "../core/mailer";
 import { trialAccessEmail } from "../emails/trial_access";
 import { GIFT_FRAMES, cancelGift, listSentGifts, sendGift } from "../gifts/gifts_repository";
+import { SHOP_FRAMES, givePaletitas, listGrants, listShop, removeGrant, setShopItem } from "../gifts/paletitas_repository";
 import { systemStatus } from "../core/health/system_monitor";
 import { readMetrics } from "../core/health/metrics_recorder";
 
@@ -793,6 +794,57 @@ router.delete(
     const id = String(req.params.id_gift);
     const done = z.string().uuid().safeParse(id).success && (await cancelGift(id));
     if (!done) return res.status(409).json({ ok: false, message: "Ya lo abrió: no se puede anular" });
+    return res.json({ ok: true });
+  })
+);
+
+// ── Tienda de marcos (se canjean con paletitas) ──────────────
+
+// GET /api/v1/superadmin/frame-shop
+router.get(
+  "/frame-shop",
+  asyncHandler(async (_req, res) => res.json({ ok: true, data: await listShop() }))
+);
+
+// PUT /api/v1/superadmin/frame-shop/:frame — body { price, for_sale }. Sacarlo
+// de la tienda no se lo quita a quien ya lo canjeó.
+router.put(
+  "/frame-shop/:frame",
+  asyncHandler(async (req, res) => {
+    const p = z
+      .object({ frame: z.string().refine((f) => (SHOP_FRAMES as readonly string[]).includes(f)), price: z.number().int().min(1).max(10000), for_sale: z.boolean() })
+      .safeParse({ ...req.body, frame: req.params.frame });
+    if (!p.success) return res.status(400).json({ ok: false, message: "Pon un precio entre 1 y 10.000 paletitas" });
+    await setShopItem(p.data);
+    return res.json({ ok: true });
+  })
+);
+
+// GET /api/v1/superadmin/paletitas — las últimas que se dieron a mano
+router.get(
+  "/paletitas",
+  asyncHandler(async (_req, res) => res.json({ ok: true, data: await listGrants() }))
+);
+
+// POST /api/v1/superadmin/paletitas — body { id_user, amount }
+router.post(
+  "/paletitas",
+  asyncHandler(async (req, res) => {
+    const p = z.object({ id_user: z.string().uuid(), amount: z.number().int().min(1).max(1000) }).safeParse(req.body);
+    if (!p.success) return res.status(400).json({ ok: false, message: "Elige a quién y entre 1 y 1.000 paletitas" });
+    const balance = await givePaletitas(p.data.id_user, p.data.amount, req.user!.id_user);
+    if (balance === null) return res.status(404).json({ ok: false, message: "Esa cuenta ya no existe" });
+    return res.status(201).json({ ok: true, data: { balance } });
+  })
+);
+
+// DELETE /api/v1/superadmin/paletitas/:id_grant — quitarlas
+router.delete(
+  "/paletitas/:id_grant",
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id_grant);
+    const done = z.string().uuid().safeParse(id).success && (await removeGrant(id));
+    if (!done) return res.status(404).json({ ok: false, message: "Ya no están" });
     return res.json({ ok: true });
   })
 );
