@@ -1,11 +1,12 @@
 import { Router } from "express";
+import { z } from "zod";
 import { asyncHandler } from "../middlewares/wrap_async_middleware";
 import { authRequired } from "../middlewares/auth_required_middleware";
 import { requireRole } from "../middlewares/require_role_middleware";
 import { PlayerRepository } from "./player_repository";
 import { dismissCelebration, getCelebrationForCategory, getPendingCelebrations } from "./celebrations";
 import { getPendingGifts, openGift } from "../gifts/gifts_repository";
-import { buyFrame, getPaletitas } from "../gifts/paletitas_repository";
+import { buyFrame, getPaletitas, markPaletitasSeen, paletitasNews } from "../gifts/paletitas_repository";
 import { getLiveSummary } from "./live_summary";
 import { categoryStandingsWithPoints } from "./category_standings";
 import { sharedCache } from "../core/http/shared_cache";
@@ -273,6 +274,29 @@ router.get(
   requireRole(["admin", "player"]),
   asyncHandler(async (req, res) => {
     return res.json({ ok: true, data: await getPaletitas(req.user!.id_user) });
+  })
+);
+
+// GET /api/v1/player/me/paletitas/news — las que todavía no vio llegar.
+router.get(
+  "/me/paletitas/news",
+  authRequired,
+  requireRole(["admin", "player"]),
+  asyncHandler(async (req, res) => {
+    return res.json({ ok: true, data: await paletitasNews(req.user!.id_user) });
+  })
+);
+
+// POST /api/v1/player/me/paletitas/seen — body { matches, grants }: ya las vio.
+router.post(
+  "/me/paletitas/seen",
+  authRequired,
+  requireRole(["admin", "player"]),
+  asyncHandler(async (req, res) => {
+    const p = z.object({ matches: z.number().int().min(0), grants: z.array(z.string().uuid()).max(200) }).safeParse(req.body);
+    if (!p.success) return res.status(400).json({ ok: false, message: "Datos inválidos" });
+    await markPaletitasSeen(req.user!.id_user, p.data.matches, p.data.grants);
+    return res.json({ ok: true });
   })
 );
 

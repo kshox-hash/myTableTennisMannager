@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import DB from "../db/db_configuration";
+import { NotificationsRepository } from "../notifications/notifications_repository";
 import { GIFT_FRAMES } from "./gifts_repository";
 
 // Paletitas (migración 109): cada partido terminado da unas cuantas y se
@@ -122,11 +123,72 @@ export async function givePaletitas(idUser: string, amount: number, givenBy: str
      SELECT id_user, $2, $3 FROM users WHERE id_user = $1 AND deleted_at IS NULL AND NOT is_team`,
     [idUser, amount, givenBy]
   );
-  return r.rowCount ? (await wallet(idUser)).balance : null;
+  if (!r.rowCount) return null;
+  // Aparte: si el aviso falla, las paletitas igual quedan.
+  await new NotificationsRepository()
+    .create({ idUser, type: "paletitas_received", title: `¡Te regalaron ${amount} ${amount === 1 ? "paletita" : "paletitas"}!`, message: "Canjéalas por marcos en la Tienda." })
+    .catch((err: unknown) => console.error("[paletitas] no se pudo avisar:", err));
+  return (await wallet(idUser)).balance;
 }
 
 /** Las quita. Si ya las gastó conserva el marco y su saldo queda en deuda hasta
  *  cubrirla jugando (se muestra 0). */
 export async function removeGrant(id: string): Promise<boolean> {
   return !!(await DB.getPool().query(`DELETE FROM paletitas_grants WHERE id_grant = $1`, [id])).rowCount;
+}
+
+/** Paletitas que todavía no vio llegar (para la animación). `busy`: tiene un
+ *  partido en mesa ahora; la animación espera para no taparle la pantalla. */
+export async function paletitasNews(idUser: string) {
+  const db = DB.getPool();
+  const [w, r] = await Promise.all([
+    wallet(idUser),
+    db.query<{ seen: number; grants: { id: string; amount: number }[]; busy: boolean; can_buy: number | null }>(
+      `WITH me AS (
+         SELECT $1::uuid AS id
+         UNION ALL SELECT id_user FROM doubles_teams WHERE id_player_1 = $1 OR id_player_2 = $1
+       )
+       SELECT COALESCE((SELECT matches FROM paletitas_seen WHERE id_user = $1), 0) AS seen,
+              (SELECT COALESCE(json_agg(json_build_object('id', id_grant, 'amount', amount)), '[]')
+                 FROM paletitas_grants WHERE id_user = $1 AND seen_at IS NULL) AS grants,
+              (SELECT MIN(s.price) FROM frame_shop s JOIN users u ON u.id_user = $1
+                WHERE s.for_sale AND NOT (s.frame = ANY(u.avatar_frames_owned))) AS can_buy,
+              EXISTS (
+                SELECT 1 FROM (
+                  SELECT id_tournament, player1_id, player2_id FROM group_matches WHERE table_number IS NOT NULL AND status = 'scheduled'
+                  UNION ALL
+                  SELECT id_tournament, player1_id, player2_id FROM bracket_matches WHERE table_number IS NOT NULL AND status = 'ready'
+                ) m JOIN tournaments t ON t.id_tournament = m.id_tournament
+                WHERE (m.player1_id IN (SELECT id FROM me) OR m.player2_id IN (SELECT id FROM me))
+                  AND t.status = 'active'
+                  -- Un campeonato viejo que quedó a medias no la bloquea para siempre.
+                  AND COALESCE(t.end_date, t.event_date) >= CURRENT_DATE - 1
+              ) AS busy`,
+      [idUser]
+    ),
+  ]);
+  const x = r.rows[0];
+  // Se borró o corrigió un partido ya visto: el próximo que juegue igual cuenta.
+  if (w.matches < x.seen) await db.query(`UPDATE paletitas_seen SET matches = $2 WHERE id_user = $1`, [idUser, w.matches]);
+  return {
+    balance: w.balance,
+    // Con only_wins, `matches` ya son solo los ganados.
+    matches: Math.max(0, w.matches - x.seen),
+    total_matches: w.matches,
+    per_match: w.per_match,
+    grants: x.grants,
+    busy: x.busy,
+    can_buy: x.can_buy !== null && w.balance >= x.can_buy,
+  };
+}
+
+/** Ya las vio: hasta `matches` partidos y estos regalos. */
+export async function markPaletitasSeen(idUser: string, matches: number, grants: string[]): Promise<void> {
+  const { matches: real } = await wallet(idUser);
+  await DB.getPool().query(
+    `WITH g AS (UPDATE paletitas_grants SET seen_at = now() WHERE id_user = $1 AND id_grant = ANY($3::uuid[]))
+     INSERT INTO paletitas_seen (id_user, matches) VALUES ($1, $2)
+     ON CONFLICT (id_user) DO UPDATE SET matches = EXCLUDED.matches`,
+    [idUser, Math.min(matches, real), grants]
+  );
 }

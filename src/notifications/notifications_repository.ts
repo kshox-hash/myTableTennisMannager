@@ -90,6 +90,8 @@ export type NotificationType =
   | "organizer_removed"
   | "account_link_request"
   | "gift_received"
+  // Solo en la campana (no sale como push).
+  | "paletitas_received"
   // Novedad de un campeonato que sigues como visita (no inscrito).
   | "followed_update";
 
