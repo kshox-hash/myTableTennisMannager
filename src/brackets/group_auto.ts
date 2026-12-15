@@ -149,3 +149,40 @@ export async function advanceTournamentAutoGroups(tournamentId: string, firstGro
   );
   for (const g of r.rows) if (g.id_group !== firstGroupId) await advanceGroupAuto(g.id_group);
 }
+
+/**
+ * Grupos que ve el árbitro: los que arbitra completos (árbitro del grupo) y,
+ * si viene un partido suyo, el grupo de ese partido. Cada uno con todos sus
+ * partidos en el orden de juego (como la papeleta).
+ */
+export async function refereeGroups(idUser: string, matchId?: string) {
+  const g = await pool().query<{ id_group: string; group_name: string; category: string; auto_table: number | null; is_auto: boolean }>(
+    `SELECT cg.id_group, cg.group_name, cg.auto_table,
+            TRIM(tc.category_type || ' ' || COALESCE(tc.category_range, '')) AS category,
+            (cg.auto_referee_id = $1) AS is_auto
+       FROM category_groups cg
+       JOIN tournament_categories tc ON tc.id_category = cg.id_category
+       JOIN tournaments t ON t.id_tournament = cg.id_tournament
+      WHERE t.status <> 'cancelled'
+        AND (cg.auto_referee_id = $1
+             OR cg.id_group IN (SELECT id_group FROM group_matches WHERE id_match = $2::uuid AND referee_id = $1))
+        AND EXISTS (SELECT 1 FROM group_matches x WHERE x.id_group = cg.id_group AND x.status = 'scheduled')
+      ORDER BY cg.sort_order`,
+    [idUser, matchId ?? null]
+  );
+  if (g.rows.length === 0) return [];
+  const m = await pool().query(
+    `SELECT gm.id_group, gm.id_match, gm.match_number, gm.status, gm.winner_id,
+            gm.sets_player1, gm.sets_player2, gm.table_number, gm.deferred_at,
+            gm.player1_id, gm.player2_id, (gm.referee_id = $2) AS is_mine,
+            COALESCE(NULLIF(TRIM(u1.first_name || ' ' || u1.last_name), ''), 'Jugador sin nombre') AS player1_name,
+            COALESCE(NULLIF(TRIM(u2.first_name || ' ' || u2.last_name), ''), 'Jugador sin nombre') AS player2_name
+       FROM group_matches gm
+       LEFT JOIN users u1 ON u1.id_user = gm.player1_id
+       LEFT JOIN users u2 ON u2.id_user = gm.player2_id
+      WHERE gm.id_group = ANY($1::uuid[])
+      ORDER BY gm.deferred_at ASC NULLS FIRST, gm.match_number`,
+    [g.rows.map((r) => r.id_group), idUser]
+  );
+  return g.rows.map((r) => ({ ...r, matches: m.rows.filter((x) => x.id_group === r.id_group) }));
+}

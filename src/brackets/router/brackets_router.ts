@@ -13,7 +13,7 @@ import type { Request } from "express";
 import { asyncHandler } from "../../middlewares/wrap_async_middleware";
 import { requireTournamentOwnership } from "../../middlewares/require_tournament_ownership_middleware";
 import DB from "../../db/db_configuration";
-import { deferGroupMatch, setGroupAuto } from "../group_auto";
+import { deferGroupMatch, refereeGroups, setGroupAuto } from "../group_auto";
 import { claimRefereeToken, createRefereeToken, myRefereeMatches, requireMatchReferee } from "../referee";
 
 import {
@@ -680,6 +680,18 @@ router.post(
   requireMatchReferee("bracket_matches"),
   validateBody(matchResultSchema),
   asyncHandler(controller.recordBracketResult)
+);
+
+// Grupos del árbitro con todos sus partidos en orden de juego
+// GET /api/v1/bracket/referee/groups?match=<id_match opcional>
+router.get(
+  "/referee/groups",
+  authRequired,
+  asyncHandler(async (req, res) => {
+    const match = typeof req.query.match === "string" && /^[0-9a-f-]{36}$/i.test(req.query.match) ? req.query.match : undefined;
+    const data = await refereeGroups(req.user!.id_user, match);
+    return res.json({ ok: true, data });
+  })
 );
 
 // "Jugar después": el árbitro deja el partido para el final del grupo
