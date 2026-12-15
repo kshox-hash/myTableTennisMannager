@@ -217,5 +217,20 @@ export async function refereeGroups(idUser: string, matchId?: string) {
       ORDER BY gm.deferred_at ASC NULLS FIRST, gm.match_number`,
     [g.rows.map((r) => r.id_group), idUser]
   );
-  return g.rows.map((r) => ({ ...r, matches: m.rows.filter((x) => x.id_group === r.id_group) }));
+  // Integrantes (para la presentación del grupo): nombre, foto y club.
+  const mem = await pool().query(
+    `SELECT gm.id_group, u.id_user, u.avatar_url, cl.name AS club_name,
+            COALESCE(NULLIF(TRIM(u.first_name || ' ' || u.last_name), ''), 'Jugador sin nombre') AS name
+       FROM group_members gm
+       JOIN users u ON u.id_user = gm.id_user
+       LEFT JOIN clubs cl ON cl.id_club = u.id_club
+      WHERE gm.id_group = ANY($1::uuid[])
+      ORDER BY gm.seed NULLS LAST, u.first_name`,
+    [g.rows.map((r) => r.id_group)]
+  );
+  return g.rows.map((r) => ({
+    ...r,
+    matches: m.rows.filter((x) => x.id_group === r.id_group),
+    members: mem.rows.filter((x) => x.id_group === r.id_group),
+  }));
 }
