@@ -202,6 +202,8 @@ export class UserRepository {
       LEFT JOIN clubs cl ON cl.id_club = u.id_club
       WHERE (r.name = 'player' OR $3)
         AND NOT ($3 AND u.email LIKE 'sin-registro+%@myttm.local')
+        -- Las cuentas de árbitro salen en la lista "Mis árbitros", no acá.
+        AND r.name <> 'referee'
         AND u.is_team = false
         AND (
           u.email ILIKE $1

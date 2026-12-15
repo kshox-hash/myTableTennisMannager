@@ -1,3 +1,4 @@
+import { refereeEmail } from "../../core/constants/roles";
 import { z } from "zod";
 
 export const signUpSchema = z.object({
@@ -34,11 +35,14 @@ export const signUpSchema = z.object({
 });
 
 export const signInSchema = z.object({
+  // Email, o el usuario de una cuenta de árbitro (sin @): se busca como
+  // <usuario>@arbitro.myttm.local (ver refereeEmail).
   email: z
     .string()
     .trim()
     .toLowerCase()
-    .email("Debes ingresar un email válido"),
+    .transform((v) => (v.includes("@") ? v : refereeEmail(v)))
+    .pipe(z.string().email("Debes ingresar un email o tu usuario")),
 
   password: z.string().min(1, "La contraseña es obligatoria"),
 });

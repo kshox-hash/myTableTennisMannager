@@ -24,6 +24,7 @@ import clubsRouter           from "./clubs/clubs_router";
 import superadminRouter      from "./superadmin/superadmin_router";
 import demoRouter            from "./demo/demo_router";
 import practiceRouter        from "./demo/practice_router";
+import refereesRouter        from "./referees/referees_router";
 
 import { errorMiddleware } from "./middlewares/error_middleware";
 import { startPhaseScheduler } from "./tournament/phases/phase_scheduler";
@@ -63,6 +64,7 @@ export default function registerRoutes(app: Express) {
   app.use(`/${path}/${version}/app`,         appVersionRouter);
   app.use(`/${path}/${version}/demo-requests`, demoRouter);
   app.use(`/${path}/${version}/practice`,  practiceRouter);
+  app.use(`/${path}/${version}/referees`,  refereesRouter);
 
   // Scheduler: revisa cada 30s si hay torneos programados para iniciar
   startPhaseScheduler();

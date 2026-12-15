@@ -1,9 +1,14 @@
 export const ROLE_IDS = {
   admin: "11111111-1111-1111-1111-111111111111",
   player: "22222222-2222-2222-2222-222222222222",
+  referee: "33333333-3333-3333-3333-333333333333",
 } as const;
 
-export type DbRole = "admin" | "player";
+export type DbRole = "admin" | "player" | "referee";
+
+/** Cuentas de árbitro: entran con usuario; el email guardado es este. */
+export const REFEREE_EMAIL_DOMAIN = "arbitro.myttm.local";
+export const refereeEmail = (username: string) => `${username.trim().toLowerCase()}@${REFEREE_EMAIL_DOMAIN}`;
 export type EffectiveRole = DbRole | "superadmin";
 
 // "superadmin" NO es una fila de `roles` ni un valor de `users.id_role` —

@@ -142,7 +142,8 @@ router.get(
 router.get(
   "/match/:match_type/:id_match",
   authRequired,
-  requireRole(["admin", "player"]),
+  // El árbitro abre aquí el partido que le toca (pantalla de arbitraje).
+  requireRole(["admin", "player", "referee"]),
   asyncHandler(async (req, res) => {
     const matchType = req.params.match_type;
     if (matchType !== "group" && matchType !== "bracket") {
