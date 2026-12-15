@@ -2258,6 +2258,18 @@ export class BracketsRepository {
     return (res.rowCount ?? 0) > 0;
   }
 
+  /** Llave adelantada: ya se ubicó en la llave a algún clasificado del grupo. */
+  async groupSlotsPlaced(groupId: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `SELECT 1 FROM bracket_matches
+       WHERE (player1_source_group = $1 AND player1_id IS NOT NULL)
+          OR (player2_source_group = $1 AND player2_id IS NOT NULL)
+       LIMIT 1`,
+      [groupId]
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
   async hasPendingGroupSlots(categoryId: string): Promise<boolean> {
     const res = await this.pool.query(
       `SELECT 1 FROM bracket_matches

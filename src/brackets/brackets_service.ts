@@ -543,102 +543,12 @@ export class BracketsService {
   private async afterGroupResult(groupId: string, tournamentId: string, categoryId: string, opts: { fromAbsentClose?: boolean }) {
     const closed = opts.fromAbsentClose ? 0 : await this.closeAbsentMatches(groupId);
     if (closed === 0) {
+      // Con la llave confirmada, grupos y llave son independientes: un
+      // resultado de grupo nunca mueve a nadie en la llave (la mesa la ajusta
+      // a mano si corresponde). Solo una llave adelantada sigue esperando a
+      // los clasificados de sus grupos en juego.
       await this.fillBracketSlotsIfGroupFinished(groupId, tournamentId, categoryId);
-      await this.reconcileGroupWithBrackets(groupId, tournamentId, categoryId);
     }
-  }
-
-  /**
-   * Un grupo corregido con las llaves ya armadas (Oro y, si hay, Plata): ÚNICO
-   * camino para llevar la corrección a las llaves (lo usan "Cambiar ganador" y
-   * volver a cargar un resultado deshecho).
-   *
-   * Cada grupo tiene cupos fijos en el sorteo: el del 1° (lugar de semilla), el
-   * del 2° (mitad opuesta) y el de Plata (el 3°). Cada cupo pasa a quien ahora
-   * ocupa ese puesto en el grupo: si el 1° y el 2° solo se dieron vuelta,
-   * intercambian lugar; si entra uno nuevo, toma el cupo del puesto que ganó.
-   * El que baja de Oro entra a la Plata y viceversa, en el mismo paso.
-   *
-   * Nunca mueve resultados ya jugados: si alguno de los que cambian ya jugó un
-   * partido de llave, no toca nada y devuelve quiénes (lo decide el admin).
-   */
-  async reconcileGroupWithBrackets(
-    groupId: string,
-    tournamentId: string,
-    categoryId: string,
-    requestedBy?: string
-  ): Promise<{ changed: boolean; blockedBy?: string[] }> {
-    const phase = await this.repo.getCategoryPhase(categoryId);
-    if (phase !== "bracket" && phase !== "finished") return { changed: false };
-    const qualifiers = (await this.repo.loadGroupQualifiers(tournamentId, categoryId))
-      .filter((q) => q.id_group === groupId)
-      .sort((a, b) => a.rank_in_group - b.rank_in_group);
-    if (qualifiers.length === 0 || !qualifiers[0].group_finished) return { changed: false };
-
-    const plan: Array<{ categoryId: string; moves: Array<{ from: string; to: string }>; silver: boolean }> = [];
-    // Llave adelantada: cada cupo dice de qué puesto del grupo es ("2° GR-7"),
-    // así que se compara directo quién lo ocupa con quién ocupa ese puesto ahora.
-    // Si no, por quién tenía el cupo del 1° y del 2° (ver slotMoves).
-    const sourced = (await this.repo.groupSourcePositions(groupId)).filter((p) => p.id_category === categoryId);
-    const gold =
-      sourced.length > 0
-        ? sourced
-            .filter((p) => p.player !== null && qualifiers[p.rank - 1])
-            .map((p) => ({ from: p.player as string, to: qualifiers[p.rank - 1].id_user }))
-            .filter((m) => m.from !== m.to)
-        : await this.slotMoves(groupId, categoryId, qualifiers.map((q) => q.id_user));
-    if (gold.length > 0) plan.push({ categoryId, moves: gold, silver: false });
-
-    const silverCategoryId = await this.repo.getSilverCategoryId(categoryId);
-    if (silverCategoryId) {
-      const groupMembers = new Set(await this.repo.groupMemberIds(groupId));
-      const wantedSilver = (await this.repo.loadGroupSilverPlayers(tournamentId, categoryId))
-        .filter((p) => groupMembers.has(p.id_user))
-        .map((p) => p.id_user);
-      const silver = await this.slotMoves(groupId, silverCategoryId, wantedSilver);
-      if (silver.length > 0) plan.push({ categoryId: silverCategoryId, moves: silver, silver: true });
-    }
-    if (plan.length === 0) {
-      await this.repo.remarkGroupQualifiers(tournamentId, categoryId, groupId);
-      return { changed: false };
-    }
-
-    // ¿Alguno de los que se mueven ya jugó en esa llave? Entonces no se toca nada.
-    const blocked = new Set<string>();
-    for (const step of plan) {
-      const ids = step.moves.flatMap((m) => [m.from, m.to]);
-      for (const id of await this.repo.playersWithPlayedBracketMatch(step.categoryId, ids)) blocked.add(id);
-    }
-    if (blocked.size > 0) {
-      const names = await this.repo.getUserNames([...blocked]);
-      const label = [...blocked].map((id) => {
-        const n = names.get(id);
-        return [n?.first_name, n?.last_name].filter(Boolean).join(" ") || "un jugador";
-      });
-      await this.repo.remarkGroupQualifiers(tournamentId, categoryId, groupId);
-      return { changed: false, blockedBy: label };
-    }
-
-    for (const step of plan) {
-      await this.repo.replaceInUnplayedBracket(tournamentId, step.categoryId, step.moves);
-      if (step.silver) {
-        for (const m of step.moves) await this.repo.swapSilverEnrollment(tournamentId, step.categoryId, m.from, m.to);
-      }
-    }
-    await this.repo.remarkGroupQualifiers(tournamentId, categoryId, groupId);
-    if (requestedBy) {
-      const ids = plan.flatMap((s) => s.moves.flatMap((m) => [m.from, m.to]));
-      const names = await this.repo.getUserNames(ids);
-      const nm = (id: string) => {
-        const n = names.get(id);
-        return [n?.first_name, n?.last_name].filter(Boolean).join(" ");
-      };
-      const detail = plan
-        .map((s) => `${s.silver ? "Plata" : "Oro"}: ${s.moves.map((m) => `${nm(m.to)} en lugar de ${nm(m.from)}`).join(", ")}`)
-        .join(" · ");
-      await this.repo.activityLog.record(tournamentId, requestedBy, "bracket_adjusted", detail);
-    }
-    return { changed: true };
   }
 
   /**
@@ -695,26 +605,6 @@ export class BracketsService {
   }
 
   /**
-   * Cupos que tiene el grupo en la llave de [bracketCategoryId], en orden de
-   * puesto (el del 1° primero: se reconoce por quién lo tenía marcado como 1°
-   * o 2°; si no, por semilla), y qué cambio necesita cada uno para quedar en
-   * manos de [wanted] (en orden de puesto). Vacío si no hay nada que cambiar o
-   * no alcanzan los clasificados.
-   */
-  private async slotMoves(
-    groupId: string,
-    bracketCategoryId: string,
-    wanted: string[]
-  ): Promise<Array<{ from: string; to: string }>> {
-    const role = (label: string | null) => (label === "first" ? 0 : label === "second" ? 1 : 2);
-    const slots = (await this.repo.groupPlayersInCategoryBracket(groupId, bracketCategoryId)).sort(
-      (a, b) => role(a.label) - role(b.label) || (a.seed ?? 999) - (b.seed ?? 999)
-    );
-    if (slots.length === 0 || wanted.length < slots.length) return [];
-    return slots.map((slot, i) => ({ from: slot.id_user, to: wanted[i] })).filter((m) => m.from !== m.to);
-  }
-
-  /**
    * Jugadores marcados "No vino" en la mesa de control: sus partidos se
    * cierran solos recién cuando ya se jugó todo lo que queda entre los que
    * sí vinieron (antes no, para poder reemplazarlos). Contra uno que vino es
@@ -747,15 +637,14 @@ export class BracketsService {
 
   /**
    * "Cambiar ganador" de un partido de grupo (resultado cargado al revés).
-   * Corrige el grupo y, si las llaves ya están armadas, las ajusta con
-   * reconcileGroupWithBrackets (Oro y Plata a la vez, sin mover resultados
-   * jugados). `bracketBlockedBy`: la llave NO se tocó porque esos jugadores
-   * ya jugaron en ella.
+   * Corrige solo el grupo: con la llave confirmada no la toca (son
+   * independientes). En una llave adelantada, si los clasificados del grupo
+   * aún no se ubican, se vuelven a marcar según la tabla corregida.
    */
   async fixGroupWinner(
     matchId: string,
     requestedBy?: string
-  ): Promise<Result<{ fixed: true; tournamentId: string; categoryId: string; bracketBlockedBy?: string[] }, BracketsError>> {
+  ): Promise<Result<{ fixed: true; tournamentId: string; categoryId: string }, BracketsError>> {
     const r = await this.repo.fixGroupWinner(matchId);
     if (!r.fixed) return fail(r.error === "MATCH_NOT_FOUND" ? BRACKETS_ERRORS.MATCH_NOT_FOUND : BRACKETS_ERRORS.MATCH_NOT_PLAYED);
     const { groupId, tournamentId, categoryId } = r;
@@ -769,8 +658,11 @@ export class BracketsService {
         `Ganador cambiado: ${nm(r.newWinnerId)} (antes ${nm(r.oldWinnerId)})`
       );
     }
-    const rec = await this.reconcileGroupWithBrackets(groupId, tournamentId, categoryId, requestedBy);
-    return ok({ fixed: true, tournamentId, categoryId, ...(rec.blockedBy ? { bracketBlockedBy: rec.blockedBy } : {}) });
+    if ((await this.repo.groupHasBracketSlots(groupId)) && !(await this.repo.groupSlotsPlaced(groupId))) {
+      const q = (await this.repo.loadGroupQualifiers(tournamentId, categoryId)).filter((x) => x.id_group === groupId);
+      if (q.length > 0 && q[0].group_finished) await this.repo.remarkGroupQualifiers(tournamentId, categoryId, groupId);
+    }
+    return ok({ fixed: true, tournamentId, categoryId });
   }
 
   /** Al marcar "No vino" con los grupos en juego: por si con eso el grupo ya puede cerrarse. */
@@ -786,6 +678,8 @@ export class BracketsService {
   // recomendaciones a la vista.
   private async fillBracketSlotsIfGroupFinished(groupId: string, tournamentId: string, categoryId: string): Promise<void> {
     if (!(await this.repo.groupHasBracketSlots(groupId))) return;
+    // Sus clasificados ya están en la llave: el grupo quedó independiente.
+    if (await this.repo.groupSlotsPlaced(groupId)) return;
     const qualifiers = (await this.repo.loadGroupQualifiers(tournamentId, categoryId)).filter((q) => q.id_group === groupId);
     if (qualifiers.length === 0 || !qualifiers[0].group_finished) return;
     await this.repo.markGroupQualifiers(tournamentId, categoryId, [groupId]);
@@ -824,10 +718,11 @@ export class BracketsService {
   }
 
   // Deshace un resultado de partido de grupo ya cargado (ej: error de digitación).
-  // Solo mientras la categoría siga en fase "groups" — una vez generado el
-  // cuadro eliminatorio, los clasificados ya quedaron fijados a partir de
-  // estos resultados y deshacer uno rompería esa foto. En una llave adelantada
-  // un grupo con cupos se puede corregir mientras nadie los haya jugado.
+  // Con la llave confirmada se puede siempre: grupos y llave son
+  // independientes y la llave no cambia (la mesa la ajusta a mano si
+  // corresponde). En una llave adelantada, si los clasificados del grupo aún
+  // no se ubicaron, se desmarcan hasta que el grupo vuelva a terminar. Con la
+  // categoría terminada no (salvo grupo único, que vuelve a "groups").
   async undoGroupMatchResult(
     matchId: string,
     requestedBy: string
@@ -837,19 +732,13 @@ export class BracketsService {
     if (match.status === "scheduled") return fail(BRACKETS_ERRORS.MATCH_NOT_PLAYED);
 
     const phase = await this.repo.getCategoryPhase(match.id_category);
-    // Grupo único ya cerrado: se puede corregir un resultado (vuelve a
-    // "groups" abajo). En grupos + llave, con la llave armada no.
     const reopenRoundRobin =
       phase === "finished" && (await this.repo.isRoundRobinCategory(match.id_category));
-    const hasSlots = phase === "bracket" && (await this.repo.groupHasBracketSlots(match.id_group));
-    // Llave armada (sin cupos por grupo): se puede corregir mientras nadie de
-    // este grupo haya jugado en la llave. Al cargar el resultado correcto, la
-    // llave se ajusta sola (ver syncGroupIntoBracket).
-    const bracketUntouched =
-      phase === "bracket" && !hasSlots && !(await this.repo.groupMembersPlayedInBracket(match.id_group));
-    if (phase === "bracket" && !hasSlots && !bracketUntouched) return fail(BRACKETS_ERRORS.GROUP_LOCKED_BY_BRACKET);
-    if (phase !== "groups" && !reopenRoundRobin && !hasSlots && !bracketUntouched) return fail(BRACKETS_ERRORS.CATEGORY_ALREADY_ADVANCED);
-    if (hasSlots && (await this.repo.groupSlotsPlayed(match.id_group))) return fail(BRACKETS_ERRORS.GROUP_LOCKED_BY_BRACKET);
+    if (phase !== "groups" && phase !== "bracket" && !reopenRoundRobin) return fail(BRACKETS_ERRORS.CATEGORY_ALREADY_ADVANCED);
+    const hasSlots =
+      phase === "bracket" &&
+      (await this.repo.groupHasBracketSlots(match.id_group)) &&
+      !(await this.repo.groupSlotsPlaced(match.id_group));
 
     if (match.status === "walkover" && !match.winner_id) {
       await this.repo.undoDoubleNoShow({
@@ -1407,15 +1296,6 @@ export class BracketsService {
       requestedBy,
     });
     if (!result.undone) return fail(BRACKETS_ERRORS.BRACKET_RESULT_ALREADY_ADVANCED);
-
-    // Si una corrección de grupo había quedado pendiente porque estos dos ya
-    // habían jugado en la llave, ahora que el partido se deshizo la llave se
-    // vuelve a cuadrar con sus grupos.
-    const goldCategoryId = (await this.repo.getGoldCategoryId(match.id_category)) ?? match.id_category;
-    for (const userId of [match.winner_id, loserId]) {
-      const groupId = await this.repo.findUserGroup(match.id_tournament, goldCategoryId, userId);
-      if (groupId) await this.reconcileGroupWithBrackets(groupId, match.id_tournament, goldCategoryId, requestedBy);
-    }
 
     return ok({ undone: true, tournamentId: match.id_tournament, categoryId: match.id_category });
   }
