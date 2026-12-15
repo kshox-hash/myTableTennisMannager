@@ -225,6 +225,7 @@ export class TablesRepository {
          LEFT JOIN users u1 ON u1.id_user = gm.player1_id
          LEFT JOIN users u2 ON u2.id_user = gm.player2_id
          WHERE cg.id_tournament = $1
+           AND cg.auto_table IS NULL
            AND gm.table_number IS NULL
            AND gm.status = 'scheduled'
            AND gm.player1_id IS NOT NULL AND gm.player2_id IS NOT NULL

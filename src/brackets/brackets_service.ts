@@ -18,6 +18,7 @@ import {
   type GroupSeededEntry,
 } from "../bracket_generation_logic";
 import { BracketsRepository, type WithdrawalMatch } from "./brackets_repository";
+import { advanceTournamentAutoGroups } from "./group_auto";
 import { notifyGroupOutcome } from "../notifications/player_outcomes";
 import {
   BRACKETS_ERRORS,
@@ -549,6 +550,8 @@ export class BracketsService {
       // los clasificados de sus grupos en juego.
       await this.fillBracketSlotsIfGroupFinished(groupId, tournamentId, categoryId);
     }
+    // Grupo con árbitro o mesa propia: entra solo el partido que sigue.
+    await advanceTournamentAutoGroups(tournamentId, groupId);
   }
 
   /**

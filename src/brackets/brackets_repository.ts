@@ -542,7 +542,7 @@ export class BracketsRepository {
     const [groupsRes, membersRes, standingsRes, matchesRes] = await Promise.all([
       this.pool.query<GroupRow>(
         `SELECT id_group, id_tournament, id_category, group_name,
-                target_size, sort_order, status, group_kind, qualifiers_per_group
+                target_size, sort_order, status, group_kind, qualifiers_per_group, auto_referee_id, auto_table
          FROM category_groups
          WHERE id_tournament = $1 AND id_category = $2
          ORDER BY sort_order ASC`,
@@ -578,7 +578,7 @@ export class BracketsRepository {
         `SELECT gm.id_match, gm.id_group, gm.stage, gm.round_number, gm.match_number,
                 gm.best_of_sets, gm.points_per_set, gm.player1_id, gm.player2_id, gm.winner_id,
                 gm.sets_player1, gm.sets_player2, gm.status, gm.source_note, gm.table_number,
-                gm.played_table_number, gm.set_scores, gm.result_reason, gm.referee_id,
+                gm.played_table_number, gm.set_scores, gm.result_reason, gm.referee_id, gm.deferred_at,
                 ${REFEREE_NAME_SQL("gm")} AS referee_name
          FROM group_matches gm
          JOIN category_groups cg ON cg.id_group = gm.id_group

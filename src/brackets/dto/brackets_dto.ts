@@ -81,6 +81,10 @@ export type GroupRow = {
   status: "draft" | "active" | "finished";
   group_kind: "normal" | "manual" | "playoff_two";
   qualifiers_per_group: number;
+  /** Árbitro del grupo: cada partido le llega solo, en orden. */
+  auto_referee_id?: string | null;
+  /** Mesa del grupo: cada partido entra solo a esta mesa. */
+  auto_table?: number | null;
 };
 
 export type GroupMemberRow = {
@@ -138,6 +142,8 @@ export type GroupMatchRow = {
   set_scores: SetScore[] | null;
   referee_id: string | null;
   referee_name?: string | null;
+  /** El árbitro lo dejó para después (falta un jugador): va al final. */
+  deferred_at?: string | null;
 };
 
 export type CategoryGroupsView = {

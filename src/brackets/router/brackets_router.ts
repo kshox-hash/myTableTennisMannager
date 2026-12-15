@@ -13,6 +13,7 @@ import type { Request } from "express";
 import { asyncHandler } from "../../middlewares/wrap_async_middleware";
 import { requireTournamentOwnership } from "../../middlewares/require_tournament_ownership_middleware";
 import DB from "../../db/db_configuration";
+import { deferGroupMatch, setGroupAuto } from "../group_auto";
 import { claimRefereeToken, createRefereeToken, myRefereeMatches, requireMatchReferee } from "../referee";
 
 import {
@@ -679,6 +680,38 @@ router.post(
   requireMatchReferee("bracket_matches"),
   validateBody(matchResultSchema),
   asyncHandler(controller.recordBracketResult)
+);
+
+// "Jugar después": el árbitro deja el partido para el final del grupo
+// POST /api/v1/bracket/referee/matches/:id_match/defer
+router.post(
+  "/referee/matches/:id_match/defer",
+  authRequired,
+  requireMatchReferee("group_matches"),
+  asyncHandler(async (req, res) => {
+    const r = await deferGroupMatch(String(req.params.id_match));
+    if (!r) return res.status(409).json({ ok: false, message: "Este partido ya no está por jugarse" });
+    return res.json({ ok: true, data: r });
+  })
+);
+
+// Árbitro y mesa del grupo: el grupo avanza solo en el orden de la papeleta
+// PATCH /api/v1/bracket/groups/:id_group/auto { referee_id, table_number }
+const groupAutoSchema = z.object({
+  referee_id: z.string().uuid().nullable(),
+  table_number: z.number().int().min(1).max(99).nullable(),
+});
+router.patch(
+  "/groups/:id_group/auto",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(resolveTournamentFromGroup),
+  validateBody(groupAutoSchema),
+  asyncHandler(async (req, res) => {
+    const { referee_id, table_number } = req.body as z.infer<typeof groupAutoSchema>;
+    await setGroupAuto(String(req.params.id_group), referee_id, table_number);
+    return res.json({ ok: true });
+  })
 );
 
 // QR de árbitro (organizador): un solo uso, 2 minutos.

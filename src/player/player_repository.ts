@@ -436,6 +436,31 @@ export class PlayerRepository {
       allStandings = res.rows;
     }
 
+    // Orden de juego del grupo (como la papeleta): todos los partidos del
+    // grupo, los "para después" al final. Así el jugador ve cuándo le toca.
+    let groupOrder: object[] = [];
+    if (groupId) {
+      const res = await this.pool.query(
+        `SELECT
+           gm.id_match, gm.match_number, gm.status, gm.winner_id,
+           gm.sets_player1, gm.sets_player2, gm.table_number, gm.played_table_number, gm.deferred_at,
+           gm.player1_id, gm.player2_id,
+           COALESCE(NULLIF(TRIM(u1.first_name || ' ' || u1.last_name), ''), 'Jugador sin nombre') AS player1_name,
+           COALESCE(NULLIF(TRIM(u2.first_name || ' ' || u2.last_name), ''), 'Jugador sin nombre') AS player2_name,
+           CASE WHEN gm.player1_id = ANY($2::uuid[]) THEN 'player1'
+                WHEN gm.player2_id = ANY($2::uuid[]) THEN 'player2' END AS my_slot,
+           cg.auto_table
+         FROM group_matches gm
+         JOIN category_groups cg ON cg.id_group = gm.id_group
+         LEFT JOIN users u1 ON u1.id_user = gm.player1_id
+         LEFT JOIN users u2 ON u2.id_user = gm.player2_id
+         WHERE gm.id_group = $1
+         ORDER BY gm.deferred_at ASC NULLS FIRST, gm.match_number`,
+        [groupId, ids]
+      );
+      groupOrder = res.rows;
+    }
+
     // Total de rondas del cuadro (para poder mostrar "Semifinal"/"Cuartos de final")
     const totalRoundsRes = await this.pool.query<{ total_rounds: number | null }>(
       `SELECT MAX(round) AS total_rounds FROM bracket_matches WHERE id_category = $1`,
@@ -455,6 +480,7 @@ export class PlayerRepository {
       my_group:          myGroup.rows[0] ?? null,
       standings:          this.asMe(allStandings, ids, id_user),
       my_group_matches:   this.asMe(myGroupMatches.rows, ids, id_user),
+      group_order:        groupOrder,
       my_bracket_matches: this.asMe(myBracketMatches.rows, ids, id_user),
       bracket_total_rounds: totalRoundsRes.rows[0]?.total_rounds ?? null,
     };
