@@ -103,8 +103,40 @@ export async function advanceGroupAuto(groupId: string, skipMatchId?: string): P
 }
 
 /** La mesa de control elige (o quita) el árbitro y la mesa del grupo. */
-export async function setGroupAuto(groupId: string, refereeId: string | null, table: number | null): Promise<void> {
+export async function setGroupAuto(
+  groupId: string,
+  refereeId: string | null,
+  table: number | null
+): Promise<{ ok: true } | { ok: false; message: string }> {
   const before = await loadGroup(groupId);
+  if (!before) return { ok: false, message: "Grupo no encontrado" };
+  // Un árbitro por mesa: el mismo árbitro (o la misma mesa) no puede estar en
+  // dos grupos que aún tienen partidos por jugar. Al terminar un grupo quedan libres.
+  const busy = await pool().query<{ kind: "referee" | "table"; group_name: string; category: string; ref_name: string | null }>(
+    `SELECT CASE WHEN $3::uuid IS NOT NULL AND cg.auto_referee_id = $3::uuid THEN 'referee' ELSE 'table' END AS kind,
+            cg.group_name,
+            TRIM(tc.category_type || ' ' || COALESCE(tc.category_range, '')) AS category,
+            NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), '') AS ref_name
+       FROM category_groups cg
+       JOIN tournament_categories tc ON tc.id_category = cg.id_category
+       LEFT JOIN users u ON u.id_user = $3::uuid
+      WHERE cg.id_tournament = $1 AND cg.id_group <> $2
+        AND (($3::uuid IS NOT NULL AND cg.auto_referee_id = $3::uuid) OR ($4::int IS NOT NULL AND cg.auto_table = $4::int))
+        AND EXISTS (SELECT 1 FROM group_matches x WHERE x.id_group = cg.id_group AND x.status = 'scheduled')
+      ORDER BY 1
+      LIMIT 1`,
+    [before.id_tournament, groupId, refereeId, table]
+  );
+  const b = busy.rows[0];
+  if (b) {
+    const where = `el Grupo ${b.group_name.replace(/^GR-?/i, "")} (${b.category})`;
+    return {
+      ok: false,
+      message: b.kind === "referee"
+        ? `${b.ref_name ?? "Ese árbitro"} ya arbitra ${where}. Un árbitro por mesa: quítalo de ese grupo primero.`
+        : `La mesa ${table} ya es del ${where.slice(3)}. Elige otra mesa.`,
+    };
+  }
   await pool().query(`UPDATE category_groups SET auto_referee_id = $2, auto_table = $3 WHERE id_group = $1`, [groupId, refereeId, table]);
   // Si cambió o se quitó el árbitro del grupo, el anterior deja los partidos
   // pendientes de este grupo (los jugados quedan como estaban).
@@ -115,6 +147,7 @@ export async function setGroupAuto(groupId: string, refereeId: string | null, ta
     );
   }
   await advanceGroupAuto(groupId);
+  return { ok: true };
 }
 
 /**

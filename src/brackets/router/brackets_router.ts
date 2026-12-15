@@ -721,7 +721,8 @@ router.patch(
   validateBody(groupAutoSchema),
   asyncHandler(async (req, res) => {
     const { referee_id, table_number } = req.body as z.infer<typeof groupAutoSchema>;
-    await setGroupAuto(String(req.params.id_group), referee_id, table_number);
+    const r = await setGroupAuto(String(req.params.id_group), referee_id, table_number);
+    if (!r.ok) return res.status(409).json({ ok: false, message: r.message });
     return res.json({ ok: true });
   })
 );
