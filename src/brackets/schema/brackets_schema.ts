@@ -56,9 +56,12 @@ export const liveScoreSchema = z
       .max(20)
       .optional(),
     // Tiempo muerto en curso (null = terminó); se muestra en vivo.
+    // También el peloteo antes de empezar ({ kind: "warmup" }): lo usa la transmisión.
     timeout: z
-      .object({ player: z.union([z.literal(1), z.literal(2)]), ends_at: z.string().max(40) })
-      .strict()
+      .union([
+        z.object({ player: z.union([z.literal(1), z.literal(2)]), ends_at: z.string().max(40) }).strict(),
+        z.object({ kind: z.literal("warmup"), ends_at: z.string().max(40) }).strict(),
+      ])
       .nullable()
       .optional(),
   })

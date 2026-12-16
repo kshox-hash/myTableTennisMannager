@@ -517,6 +517,7 @@ export class PublicTournamentRepository {
       played_at: string | Date | null;
       set_scores: unknown;
       table_number: number | null;
+      live_timeout?: unknown;
     }>;
     total: number;
   }> {
@@ -525,7 +526,7 @@ export class PublicTournamentRepository {
              NULL::int AS round,
              gm.player1_id, u1.first_name AS player1_first, u1.last_name AS player1_last, c1.name AS player1_club, c1.crest_image_url AS player1_crest, u1.avatar_url AS player1_avatar_url,
              gm.player2_id, u2.first_name AS player2_first, u2.last_name AS player2_last, c2.name AS player2_club, c2.crest_image_url AS player2_crest, u2.avatar_url AS player2_avatar_url,
-             gm.winner_id, gm.sets_player1, gm.sets_player2, gm.status, gm.best_of_sets, gm.played_at, gm.set_scores, gm.result_reason, gm.table_number
+             gm.winner_id, gm.sets_player1, gm.sets_player2, gm.status, gm.best_of_sets, gm.played_at, gm.set_scores, gm.result_reason, gm.table_number, gm.live_timeout
       FROM group_matches gm
       JOIN tournament_categories tc ON tc.id_category = gm.id_category
       JOIN users u1 ON u1.id_user = gm.player1_id
@@ -540,7 +541,7 @@ export class PublicTournamentRepository {
              bm.round,
              bm.player1_id, u1.first_name AS player1_first, u1.last_name AS player1_last, c1.name AS player1_club, c1.crest_image_url AS player1_crest, u1.avatar_url AS player1_avatar_url,
              bm.player2_id, u2.first_name AS player2_first, u2.last_name AS player2_last, c2.name AS player2_club, c2.crest_image_url AS player2_crest, u2.avatar_url AS player2_avatar_url,
-             bm.winner_id, bm.sets_player1, bm.sets_player2, bm.status, bm.best_of_sets, bm.played_at, bm.set_scores, bm.result_reason, bm.table_number
+             bm.winner_id, bm.sets_player1, bm.sets_player2, bm.status, bm.best_of_sets, bm.played_at, bm.set_scores, bm.result_reason, bm.table_number, bm.live_timeout
       FROM bracket_matches bm
       JOIN tournament_categories tc ON tc.id_category = bm.id_category
       LEFT JOIN users u1 ON u1.id_user = bm.player1_id

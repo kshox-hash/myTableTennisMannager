@@ -401,6 +401,8 @@ router.get(
           set_scores: m.set_scores ?? null,
           // Mesa asignada (null si no tiene): el marcador de stream lista solo los partidos en mesa.
           table_number: m.table_number ?? null,
+          // Tiempo muerto o peloteo en curso: la transmisión arranca la presentación con el peloteo.
+          live_timeout: m.live_timeout ?? null,
         })),
       },
     });
