@@ -88,9 +88,12 @@ export class SeedingRepository {
     const idRanking = ownerRes.rows[0]?.id_ranking ?? null;
 
     const rankByUser = new Map<string, { points: number; position: number }>();
+    let aliases = new Map<string, string>();
     if (idAdmin) {
-      const rows = await this.rankingRepo.getOrganizerRanking(idAdmin, 200, "sembrado", idRanking);
+      const rid = idRanking ?? (await this.rankingRepo.resolveRankingId(idAdmin));
+      const rows = rid ? await this.rankingRepo.getOrganizerRanking(idAdmin, 2000, "sembrado", rid) : [];
       for (const r of rows) rankByUser.set(r.id_user, { points: r.ranking_points, position: r.ranking_position });
+      if (rid) aliases = await this.rankingRepo.getRankingAliases(rid);
     }
 
     const res = await this.pool.query<Omit<SeedRow, "ranking_points" | "ranking_position">>(
@@ -106,7 +109,8 @@ export class SeedingRepository {
       [id_tournament, id_category]
     );
     return res.rows.map(r => {
-      const rank = rankByUser.get(r.id_user);
+      // "Mismo jugador" en el ranking: usa la posición de la cuenta principal
+      const rank = rankByUser.get(aliases.get(r.id_user) ?? r.id_user);
       return {
         ...r,
         seed: r.seed != null ? Number(r.seed) : null,

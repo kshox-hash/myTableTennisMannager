@@ -179,6 +179,15 @@ export class RankingRepository {
   // Ranking privado de UN administrador: mismos puntos ITTF que el general,
   // pero solo de los campeonatos de UNO de sus rankings ([idRanking], o el
   // más reciente). matches_played/won cuentan los partidos de esos campeonatos.
+  /** "Mismo jugador" del ranking: cuenta alias -> cuenta principal. */
+  async getRankingAliases(idRanking: string): Promise<Map<string, string>> {
+    const r = await this.pool.query<{ id_user: string; id_user_main: string }>(
+      `SELECT id_user, id_user_main FROM ranking_player_aliases WHERE id_ranking = $1`,
+      [idRanking]
+    );
+    return new Map(r.rows.map((x) => [x.id_user, x.id_user_main]));
+  }
+
   async getOrganizerRanking(idAdmin: string, limit = 200, copa: RankingCopa = "sembrado", idRanking?: string | null): Promise<RankingRow[]> {
     const rankingId = idRanking ?? (await this.resolveRankingId(idAdmin));
     if (!rankingId) return [];
@@ -186,8 +195,16 @@ export class RankingRepository {
       WITH admin_tournaments AS (
         SELECT id_tournament, is_ranked FROM tournaments WHERE id_ranking = $1
       ),
-      pts AS (${ittfTotalsSql("t.id_ranking = $1", copa)}),
-      tm AS (
+      -- "Mismo jugador" en este ranking (ranking_player_aliases): los puntos y
+      -- partidos de la cuenta alias cuentan como de la cuenta principal.
+      al AS (SELECT id_user, id_user_main FROM ranking_player_aliases WHERE id_ranking = $1),
+      pts_raw AS (${ittfTotalsSql("t.id_ranking = $1", copa)}),
+      pts AS (
+        SELECT COALESCE(al.id_user_main, pr.id_user) AS id_user, SUM(pr.ranking_points)::int AS ranking_points
+        FROM pts_raw pr LEFT JOIN al ON al.id_user = pr.id_user
+        GROUP BY 1
+      ),
+      tm_raw AS (
         SELECT gm.player1_id AS p1, gm.player2_id AS p2, gm.winner_id, at.is_ranked
         FROM group_matches gm
         JOIN category_groups cg ON cg.id_group = gm.id_group
@@ -198,6 +215,14 @@ export class RankingRepository {
         FROM bracket_matches bm
         JOIN admin_tournaments at ON at.id_tournament = bm.id_tournament
         WHERE bm.winner_id IS NOT NULL
+      ),
+      tm AS (
+        SELECT COALESCE(a1.id_user_main, t.p1) AS p1, COALESCE(a2.id_user_main, t.p2) AS p2,
+               COALESCE(aw.id_user_main, t.winner_id) AS winner_id, t.is_ranked
+        FROM tm_raw t
+        LEFT JOIN al a1 ON a1.id_user = t.p1
+        LEFT JOIN al a2 ON a2.id_user = t.p2
+        LEFT JOIN al aw ON aw.id_user = t.winner_id
       ),
       players AS (
         SELECT p1 AS id_user FROM tm WHERE p1 IS NOT NULL

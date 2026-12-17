@@ -169,7 +169,9 @@ router.get(
     )).rows;
     const norm = (a: string | null, b: string | null) =>
       `${a ?? ""} ${b ?? ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
-    const enrolledIds = new Set(enrolled.map((e) => e.id_user));
+    const aliases = idRanking ? await rankingRepo.getRankingAliases(idRanking) : new Map<string, string>();
+    // Un inscrito unido a otra cuenta cuenta como inscrita la principal
+    const enrolledIds = new Set(enrolled.map((e) => aliases.get(e.id_user) ?? e.id_user));
     const inRanking = new Set(rows.map((r) => r.id_user));
     const byName = new Map<string, string[]>();
     for (const r of rows) {
@@ -178,8 +180,27 @@ router.get(
     }
     // Inscritos que no están en el ranking pero hay alguien con su mismo nombre (otra cuenta)
     const mismatches = enrolled
-      .filter((e) => !inRanking.has(e.id_user) && byName.has(norm(e.first_name, e.last_name)))
+      .filter((e) => !aliases.has(e.id_user) && !inRanking.has(e.id_user) && byName.has(norm(e.first_name, e.last_name)))
       .map((e) => ({ id_user: e.id_user, name: `${e.first_name ?? ""} ${e.last_name ?? ""}`.trim(), same_name_ids: byName.get(norm(e.first_name, e.last_name)) }));
+    const nameOf = new Map<string, string>();
+    for (const r of rows) nameOf.set(r.id_user, `${r.first_name ?? ""} ${r.last_name ?? ""}`.trim() || r.email);
+    for (const e of enrolled) if (!nameOf.has(e.id_user)) nameOf.set(e.id_user, `${e.first_name ?? ""} ${e.last_name ?? ""}`.trim());
+    const aliasList = idRanking
+      ? (await pool.query<{ id_user: string; id_user_main: string; alias_name: string; main_name: string }>(
+          `SELECT a.id_user, a.id_user_main,
+                  TRIM(COALESCE(u1.first_name,'') || ' ' || COALESCE(u1.last_name,'')) AS alias_name,
+                  TRIM(COALESCE(u2.first_name,'') || ' ' || COALESCE(u2.last_name,'')) AS main_name
+           FROM ranking_player_aliases a
+           JOIN users u1 ON u1.id_user = a.id_user JOIN users u2 ON u2.id_user = a.id_user_main
+           WHERE a.id_ranking = $1 ORDER BY a.created_at DESC`,
+          [idRanking]
+        )).rows
+      : [];
+    // Inscritos que no suman nada en el ranking (para unirlos a mano)
+    const unranked = enrolled
+      .filter((e) => !aliases.has(e.id_user) && !inRanking.has(e.id_user))
+      .map((e) => ({ id_user: e.id_user, name: nameOf.get(e.id_user) ?? "" }))
+      .sort((x, y) => x.name.localeCompare(y.name));
     return res.json({
       ok: true,
       data: {
@@ -198,8 +219,58 @@ router.get(
           duplicate_name: (byName.get(norm(r.first_name, r.last_name))?.length ?? 0) > 1,
         })),
         mismatches,
+        aliases: aliasList,
+        unranked,
       },
     });
+  })
+);
+
+// "MISMO JUGADOR" EN EL RANKING DEL CAMPEONATO (sin enlazar cuentas). Lo
+// hace el dueño o un coorganizador; queda en ese ranking para todos sus
+// campeonatos. Pide que el campeonato tenga un ranking asignado.
+const rankingAliasSchema = z.object({ id_user: z.string().uuid(), id_user_main: z.string().uuid() });
+async function tournamentRankingId(idTournament: string): Promise<string | null> {
+  const r = await DB.getPool().query<{ id_ranking: string | null }>(`SELECT id_ranking FROM tournaments WHERE id_tournament = $1`, [idTournament]);
+  return r.rows[0]?.id_ranking ?? null;
+}
+router.post(
+  "/admin/tournaments/:id_tournament/ranking-aliases",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(),
+  validateBody(rankingAliasSchema),
+  asyncHandler(async (req, res) => {
+    const { id_user, id_user_main } = req.body as z.infer<typeof rankingAliasSchema>;
+    if (id_user === id_user_main) return res.status(400).json({ ok: false, message: "Es el mismo jugador" });
+    const idRanking = await tournamentRankingId(req.params.id_tournament);
+    if (!idRanking) return res.status(409).json({ ok: false, message: "Primero asigna un ranking a este campeonato (la medalla 🏅)." });
+    const pool = DB.getPool();
+    // La principal no puede ser a su vez alias de otra: se sigue hasta la raíz
+    const root = (await pool.query<{ id_user_main: string }>(
+      `SELECT id_user_main FROM ranking_player_aliases WHERE id_ranking = $1 AND id_user = $2`, [idRanking, id_user_main]
+    )).rows[0]?.id_user_main ?? id_user_main;
+    if (root === id_user) return res.status(400).json({ ok: false, message: "Esa unión ya existe al revés" });
+    await pool.query(
+      `INSERT INTO ranking_player_aliases (id_ranking, id_user, id_user_main, created_by) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id_ranking, id_user) DO UPDATE SET id_user_main = EXCLUDED.id_user_main, created_by = EXCLUDED.created_by, created_at = now()`,
+      [idRanking, id_user, root, req.user!.id_user]
+    );
+    // Lo que apuntaba al alias ahora apunta a la principal
+    await pool.query(`UPDATE ranking_player_aliases SET id_user_main = $3 WHERE id_ranking = $1 AND id_user_main = $2`, [idRanking, id_user, root]);
+    return res.json({ ok: true });
+  })
+);
+router.delete(
+  "/admin/tournaments/:id_tournament/ranking-aliases/:id_user",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(),
+  asyncHandler(async (req, res) => {
+    const idRanking = await tournamentRankingId(req.params.id_tournament);
+    if (!idRanking) return res.json({ ok: true });
+    await DB.getPool().query(`DELETE FROM ranking_player_aliases WHERE id_ranking = $1 AND id_user = $2`, [idRanking, req.params.id_user]);
+    return res.json({ ok: true });
   })
 );
 
@@ -496,13 +567,20 @@ router.get(
       );
       const owner = t.rows[0];
       if (!owner) return res.json({ ok: true, data: [] });
-      const rows = await new RankingRepository(pool).getOrganizerRanking(owner.created_by, 1000, "sembrado", owner.id_ranking);
+      const rrepo = new RankingRepository(pool);
+      const rid = owner.id_ranking ?? (await rrepo.resolveRankingId(owner.created_by));
+      const rows = rid ? await rrepo.getOrganizerRanking(owner.created_by, 2000, "sembrado", rid) : [];
+      const aliases = rid ? await rrepo.getRankingAliases(rid) : new Map<string, string>();
+      const posByUser = new Map(rows.map((x) => [x.id_user, x.ranking_position]));
       const enrolled = await pool.query<{ id_user: string }>(
         `SELECT DISTINCT id_user FROM enrollments WHERE id_tournament = $1 AND status = 'active'`,
         [req.params.id_tournament]
       );
       const ids = new Set(enrolled.rows.map((x) => x.id_user));
-      return res.json({ ok: true, data: rows.filter((x) => ids.has(x.id_user)).map((x) => ({ id_user: x.id_user, ranking_position: x.ranking_position })) });
+      const data = [...ids]
+        .map((id) => ({ id_user: id, ranking_position: posByUser.get(aliases.get(id) ?? id) }))
+        .filter((x) => x.ranking_position != null);
+      return res.json({ ok: true, data });
     }
     const r = await DB.getPool().query(
       `WITH ranked_players AS (${RANKED_PLAYERS_CTE})
