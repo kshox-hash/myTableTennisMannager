@@ -153,6 +153,14 @@ router.get(
       ? (await pool.query<{ name: string }>(`SELECT name FROM rankings WHERE id_ranking = $1`, [idRanking])).rows[0]?.name ?? null
       : null;
     const rows = idRanking ? await rankingRepo.getOrganizerRanking(t.created_by, 2000, "sembrado", idRanking) : [];
+    // Qué campeonatos junta este ranking (para ver si falta alguno)
+    const included = idRanking
+      ? (await pool.query<{ tournament_name: string; is_ranked: boolean; event_date: string | null }>(
+          `SELECT tournament_name, is_ranked, event_date::text FROM tournaments
+           WHERE id_ranking = $1 AND status <> 'cancelled' ORDER BY COALESCE(event_date, created_at::date) DESC`,
+          [idRanking]
+        )).rows
+      : [];
     const enrolled = (await pool.query<{ id_user: string; first_name: string | null; last_name: string | null }>(
       `SELECT DISTINCT u.id_user, u.first_name, u.last_name
        FROM enrollments e JOIN users u ON u.id_user = e.id_user
@@ -177,6 +185,7 @@ router.get(
       data: {
         id_ranking: idRanking,
         ranking_name: name,
+        tournaments: included.map((x) => ({ name: x.tournament_name, is_ranked: x.is_ranked, date: x.event_date })),
         rows: rows.map((r) => ({
           id_user: r.id_user,
           name: `${r.first_name ?? ""} ${r.last_name ?? ""}`.trim() || r.email,
