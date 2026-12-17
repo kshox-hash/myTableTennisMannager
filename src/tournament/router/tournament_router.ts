@@ -413,6 +413,24 @@ router.get(
   requireRole("admin"),
   requireTournamentOwnership(),
   asyncHandler(async (req, res) => {
+    // ?source=interno: el ranking propio al que suma este campeonato (el mismo
+    // que usa Sembrado con "Interno"); sin asignar, el más reciente del organizador.
+    if (req.query.source === "interno") {
+      const pool = DB.getPool();
+      const t = await pool.query<{ created_by: string; id_ranking: string | null }>(
+        `SELECT created_by, id_ranking FROM tournaments WHERE id_tournament = $1`,
+        [req.params.id_tournament]
+      );
+      const owner = t.rows[0];
+      if (!owner) return res.json({ ok: true, data: [] });
+      const rows = await new RankingRepository(pool).getOrganizerRanking(owner.created_by, 1000, "sembrado", owner.id_ranking);
+      const enrolled = await pool.query<{ id_user: string }>(
+        `SELECT DISTINCT id_user FROM enrollments WHERE id_tournament = $1 AND status = 'active'`,
+        [req.params.id_tournament]
+      );
+      const ids = new Set(enrolled.rows.map((x) => x.id_user));
+      return res.json({ ok: true, data: rows.filter((x) => ids.has(x.id_user)).map((x) => ({ id_user: x.id_user, ranking_position: x.ranking_position })) });
+    }
     const r = await DB.getPool().query(
       `WITH ranked_players AS (${RANKED_PLAYERS_CTE})
        SELECT DISTINCT e.id_user, rp.ranking_position
