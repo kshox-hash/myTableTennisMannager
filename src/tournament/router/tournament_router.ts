@@ -161,15 +161,20 @@ router.get(
           [idRanking]
         )).rows
       : [];
-    const enrolled = (await pool.query<{ id_user: string; first_name: string | null; last_name: string | null }>(
-      `SELECT DISTINCT u.id_user, u.first_name, u.last_name
+    // Club con que juega en ESTE campeonato (el de la inscripción; si no, el del perfil)
+    const enrolled = (await pool.query<{ id_user: string; first_name: string | null; last_name: string | null; club: string | null }>(
+      `SELECT DISTINCT ON (u.id_user) u.id_user, u.first_name, u.last_name, cl.name AS club
        FROM enrollments e JOIN users u ON u.id_user = e.id_user
-       WHERE e.id_tournament = $1 AND e.status = 'active' AND NOT u.is_team`,
+       LEFT JOIN clubs cl ON cl.id_club = COALESCE(e.club_override, u.id_club)
+       WHERE e.id_tournament = $1 AND e.status = 'active' AND NOT u.is_team
+       ORDER BY u.id_user, (e.club_override IS NULL)`,
       [req.params.id_tournament]
     )).rows;
     const norm = (a: string | null, b: string | null) =>
       `${a ?? ""} ${b ?? ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
     const aliases = idRanking ? await rankingRepo.getRankingAliases(idRanking) : new Map<string, string>();
+    const enrolledClub = new Map<string, string>();
+    for (const e of enrolled) if (e.club) enrolledClub.set(aliases.get(e.id_user) ?? e.id_user, e.club);
     // Un inscrito unido a otra cuenta cuenta como inscrita la principal
     const enrolledIds = new Set(enrolled.map((e) => aliases.get(e.id_user) ?? e.id_user));
     const inRanking = new Set(rows.map((r) => r.id_user));
@@ -210,7 +215,7 @@ router.get(
         rows: rows.map((r) => ({
           id_user: r.id_user,
           name: `${r.first_name ?? ""} ${r.last_name ?? ""}`.trim() || r.email,
-          club: r.club_name,
+          club: enrolledClub.get(r.id_user) ?? r.club_name,
           points: r.ranking_points,
           position: r.ranking_position,
           played: r.matches_played,
