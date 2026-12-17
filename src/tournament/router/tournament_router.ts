@@ -130,6 +130,70 @@ router.get(
   })
 );
 
+// TABLA COMPLETA DEL RANKING DEL CAMPEONATO — la que usa Sembrado con "Interno"
+// (Oro y categorías normales, sin Plata). La ve todo el equipo (dueño,
+// coorganizador e invitado), para revisar quién suma y quién no. Marca los
+// inscritos de este campeonato y avisa cuando un inscrito no aparece pero hay
+// alguien con su mismo nombre en el ranking (otra cuenta: los puntos quedaron
+// repartidos).
+router.get(
+  "/admin/tournaments/:id_tournament/ranking-table",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(undefined, { allowViewer: true }),
+  asyncHandler(async (req, res) => {
+    const pool = DB.getPool();
+    const t = (await pool.query<{ created_by: string; id_ranking: string | null }>(
+      `SELECT created_by, id_ranking FROM tournaments WHERE id_tournament = $1`,
+      [req.params.id_tournament]
+    )).rows[0];
+    if (!t) return res.status(404).json({ ok: false, message: "Campeonato no encontrado" });
+    const idRanking = t.id_ranking ?? (await rankingRepo.resolveRankingId(t.created_by));
+    const name = idRanking
+      ? (await pool.query<{ name: string }>(`SELECT name FROM rankings WHERE id_ranking = $1`, [idRanking])).rows[0]?.name ?? null
+      : null;
+    const rows = idRanking ? await rankingRepo.getOrganizerRanking(t.created_by, 2000, "sembrado", idRanking) : [];
+    const enrolled = (await pool.query<{ id_user: string; first_name: string | null; last_name: string | null }>(
+      `SELECT DISTINCT u.id_user, u.first_name, u.last_name
+       FROM enrollments e JOIN users u ON u.id_user = e.id_user
+       WHERE e.id_tournament = $1 AND e.status = 'active' AND NOT u.is_team`,
+      [req.params.id_tournament]
+    )).rows;
+    const norm = (a: string | null, b: string | null) =>
+      `${a ?? ""} ${b ?? ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+    const enrolledIds = new Set(enrolled.map((e) => e.id_user));
+    const inRanking = new Set(rows.map((r) => r.id_user));
+    const byName = new Map<string, string[]>();
+    for (const r of rows) {
+      const k = norm(r.first_name, r.last_name);
+      if (k) byName.set(k, [...(byName.get(k) ?? []), r.id_user]);
+    }
+    // Inscritos que no están en el ranking pero hay alguien con su mismo nombre (otra cuenta)
+    const mismatches = enrolled
+      .filter((e) => !inRanking.has(e.id_user) && byName.has(norm(e.first_name, e.last_name)))
+      .map((e) => ({ id_user: e.id_user, name: `${e.first_name ?? ""} ${e.last_name ?? ""}`.trim(), same_name_ids: byName.get(norm(e.first_name, e.last_name)) }));
+    return res.json({
+      ok: true,
+      data: {
+        id_ranking: idRanking,
+        ranking_name: name,
+        rows: rows.map((r) => ({
+          id_user: r.id_user,
+          name: `${r.first_name ?? ""} ${r.last_name ?? ""}`.trim() || r.email,
+          club: r.club_name,
+          points: r.ranking_points,
+          position: r.ranking_position,
+          played: r.matches_played,
+          won: r.matches_won,
+          enrolled: enrolledIds.has(r.id_user),
+          duplicate_name: (byName.get(norm(r.first_name, r.last_name))?.length ?? 0) > 1,
+        })),
+        mismatches,
+      },
+    });
+  })
+);
+
 const rankingChoiceSchema = z.object({
   mode: z.enum(["new", "existing", "none"]),
   name: z.string().trim().min(1).max(80).optional(),
