@@ -812,9 +812,9 @@ router.put(
   "/frame-shop/:frame",
   asyncHandler(async (req, res) => {
     const p = z
-      .object({ frame: z.string().refine((f) => (SHOP_FRAMES as readonly string[]).includes(f)), price: z.number().int().min(1).max(10000), for_sale: z.boolean() })
+      .object({ frame: z.string().refine((f) => (SHOP_FRAMES as readonly string[]).includes(f)), price: z.number().int().min(0).max(10000), for_sale: z.boolean() })
       .safeParse({ ...req.body, frame: req.params.frame });
-    if (!p.success) return res.status(400).json({ ok: false, message: "Pon un precio entre 1 y 10.000 paletitas" });
+    if (!p.success) return res.status(400).json({ ok: false, message: "Pon un precio entre 0 (gratis) y 10.000 paletitas" });
     await setShopItem(p.data);
     return res.json({ ok: true });
   })

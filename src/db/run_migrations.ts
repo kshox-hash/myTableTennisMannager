@@ -122,6 +122,8 @@ const INCREMENTAL = [
   "114_referees.sql",
   "115_group_auto_referee.sql",
   "116_ranking_player_aliases.sql",
+  "117_shop_free_animals.sql",
+  "118_polls.sql",
 ];
 
 export async function runMigrations(): Promise<void> {

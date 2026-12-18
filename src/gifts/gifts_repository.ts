@@ -24,6 +24,9 @@ export const GIFT_FRAMES = [
   "quiltro",
   "pastor",
   "zorro",
+  // Premio de campeón (Copa Oro y Copa Plata): se regalan, no se venden.
+  "campeon_oro",
+  "campeon_plata",
 ] as const;
 
 export type PendingGift = { id_gift: string; frame: string };

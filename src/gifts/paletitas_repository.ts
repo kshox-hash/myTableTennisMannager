@@ -7,7 +7,7 @@ import { GIFT_FRAMES } from "./gifts_repository";
 // canjean por marcos premium. El saldo se calcula siempre (partidos + dadas por el superadmin - canjes).
 
 /** Marcos que pueden ir a la tienda: los premium que no son libres. */
-export const SHOP_FRAMES = GIFT_FRAMES.filter((f) => f !== "myttm_paletas" && f !== "gran_amistoso");
+export const SHOP_FRAMES = GIFT_FRAMES.filter((f) => f !== "campeon_oro" && f !== "campeon_plata");
 
 export type Wallet = { balance: number; matches: number; per_match: number; only_wins: boolean };
 export type ShopItem = { frame: string; price: number; for_sale: boolean };
