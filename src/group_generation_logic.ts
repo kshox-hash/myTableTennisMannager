@@ -515,6 +515,9 @@ export function assignPlayersToGroups(
  */
 export function roundRobinOrder(n: number): Array<[number, number]> {
   if (n < 2) return [];
+  // Grupo de 4: el orden de la hoja oficial de Interclubes
+  // (1v3, 2v4, 1v2, 3v4, 1v4, 2v3).
+  if (n === 4) return [[0, 2], [1, 3], [0, 1], [2, 3], [0, 3], [1, 2]];
   if (n <= 3) {
     const out: Array<[number, number]> = [];
     for (let i = 0; i < n; i++) for (let j = n - 1; j > i; j--) out.push([i, j]);

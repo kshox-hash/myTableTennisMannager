@@ -185,8 +185,8 @@ describe("roundRobinOrder", () => {
   const seguidos = (seq: Array<[number, number]>) =>
     seq.slice(1).filter(([a, b], k) => seq[k].includes(a) || seq[k].includes(b)).length;
 
-  it("grupo de 4: orden ITTF (1v4, 2v3, 1v3, 2v4, 1v2, 3v4)", () => {
-    expect(roundRobinOrder(4)).toEqual([[0, 3], [1, 2], [0, 2], [1, 3], [0, 1], [2, 3]]);
+  it("grupo de 4: orden de la hoja de Interclubes (1v3, 2v4, 1v2, 3v4, 1v4, 2v3)", () => {
+    expect(roundRobinOrder(4)).toEqual([[0, 2], [1, 3], [0, 1], [2, 3], [0, 3], [1, 2]]);
   });
 
   it("el cabeza de serie juega siempre el partido 1 (también con N impar)", () => {
