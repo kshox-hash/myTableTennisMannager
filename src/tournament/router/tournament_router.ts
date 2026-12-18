@@ -682,6 +682,15 @@ router.patch(
          WHERE id_tournament = $1 AND id_category = $2 AND id_user = $3`,
         [req.params.id_tournament, id_category, id_user, id_club]
       );
+      // Parche (2026-12-18): la mesa también corrige el nombre de un jugador con
+      // cuenta (lo anotaron mal). Solo nombre y apellido; nada más de su perfil.
+      if (first_name) {
+        await pool.query(`UPDATE users SET first_name = $2, last_name = $3 WHERE id_user = $1`, [
+          id_user,
+          first_name,
+          last_name ?? null,
+        ]);
+      }
     }
     return res.json({ ok: true });
   })
