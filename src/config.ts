@@ -28,7 +28,11 @@ export default (app : express.Express) => {
     // celular con datos móviles. threshold: no vale la pena bajo 1 KB.
     app.use(compression({ threshold: 1024 }));
 
-    app.use(express.json());
+    // La foto de la hoja escaneada (superadmin) llega en base64: necesita más
+    // que el límite normal de 100 KB. Solo esa ruta.
+    const bigJson = express.json({ limit: "12mb" });
+    const json = express.json();
+    app.use((req, res, next) => (req.path === "/api/v1/superadmin/scan-sheet" ? bigJson : json)(req, res, next));
     app.use(express.urlencoded({ extended : true}));
     // Todo texto entrante en forma compuesta (Ñ y tildes): ver normalize_text_middleware.
     app.use(normalizeTextBody);

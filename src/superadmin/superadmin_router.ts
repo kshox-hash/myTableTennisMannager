@@ -20,6 +20,7 @@ import { GIFT_FRAMES, cancelGift, listSentGifts, sendGift } from "../gifts/gifts
 import { SHOP_FRAMES, givePaletitas, listGrants, listShop, removeGrant, setShopItem } from "../gifts/paletitas_repository";
 import { systemStatus } from "../core/health/system_monitor";
 import { readMetrics } from "../core/health/metrics_recorder";
+import { scanConfigured, scanSheet } from "./sheet_scan";
 
 const router = Router();
 const repo = new SuperadminRepository();
@@ -50,6 +51,27 @@ const catalogSchema = z.object({
 });
 const assignAdminSchema = z.object({ email: z.string().trim().email().nullable() });
 const approveClubSchema = z.object({ name: z.string().trim().min(2).max(150).optional() });
+
+// ── Escanear hoja de grupo (prueba) ──────────────────────────
+// POST /api/v1/superadmin/scan-sheet { image: base64, mediaType }
+// Solo lee y devuelve; no guarda resultados.
+const scanSchema = z.object({
+  image: z.string().min(100).max(12_000_000),
+  mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]).default("image/jpeg"),
+});
+router.post(
+  "/scan-sheet",
+  asyncHandler(async (req, res) => {
+    if (!scanConfigured()) {
+      res.status(503).json({ ok: false, message: "Falta ANTHROPIC_API_KEY en el servidor" });
+      return;
+    }
+    const body = scanSchema.parse(req.body);
+    const t0 = Date.now();
+    const data = await scanSheet(body.image, body.mediaType);
+    res.json({ ok: true, data, ms: Date.now() - t0 });
+  })
+);
 
 // ── Catálogo de clubes ───────────────────────────────────────
 
