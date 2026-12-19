@@ -588,14 +588,13 @@ router.delete(
   })
 );
 
-// ── Pruebas gratis (organizador real por 14 días) ─────────────
-// Cuenta de organizador de verdad: crea campeonatos públicos y recibe
-// inscripciones reales. Al vencer queda en solo lectura (no se borra) hasta
-// que se active (trial_expires_at = NULL) o se le den más días.
+// ── Cuentas demo (organizador, sin vencimiento) ───────────────
+// La cuenta no vence: queda hasta que el súper usuario la elimine. Es
+// cerrada: sus campeonatos son siempre privados y no reciben inscripciones
+// de jugadores reales (migración 119). users.trial_expires_at es solo la
+// marca de cuenta demo; va a 100 años y nadie la compara con la fecha.
 
-export const TRIAL_DAYS = 14;
-
-// GET /api/v1/superadmin/trials — cuentas en prueba (vigentes y vencidas)
+// GET /api/v1/superadmin/trials — cuentas demo
 router.get(
   "/trials",
   asyncHandler(async (_req, res) => {
@@ -606,7 +605,7 @@ router.get(
               (SELECT COUNT(*)::int FROM tournaments t WHERE t.created_by = u.id_user) AS tournaments
          FROM users u
         WHERE u.trial_expires_at IS NOT NULL AND u.deleted_at IS NULL
-        ORDER BY u.trial_expires_at ASC`
+        ORDER BY u.created_at DESC`
     );
     return res.json({ ok: true, data: r.rows });
   })
@@ -615,13 +614,13 @@ router.get(
 // Manda el correo con el acceso (plantilla en src/emails/trial_access.ts) a
 // `to`; `login` es el correo de la cuenta demo con que entra.
 // Devuelve si salió; si no, el panel muestra el acceso para pasarlo a mano.
-async function sendTrialAccess(to: string, login: string, name: string | null, password: string, expiresAt: Date | string) {
-  const m = trialAccessEmail({ name, email: login, password, expiresAt });
+async function sendTrialAccess(to: string, login: string, name: string | null, password: string) {
+  const m = trialAccessEmail({ name, email: login, password });
   return sendMail(to, m.subject, m.html, m.text);
 }
 
 // POST /api/v1/superadmin/trials — body { email, name? }: crea una cuenta demo
-// NUEVA (demo-<nombre>@myttm.cl, organizador por 14 días) y le manda el acceso
+// NUEVA (demo-<nombre>@myttm.cl) y le manda el acceso
 // a `email` (puede ser de alguien que ya tiene cuenta). La contraseña vuelve
 // en la respuesta por si el correo no sale.
 router.post(
@@ -649,15 +648,14 @@ router.post(
     const last = rest.join(" ");
     const u = await pool.query(
       `INSERT INTO users (email, password_hash, id_role, first_name, last_name, organizer_first_name, organizer_last_name, trial_expires_at, trial_sent_to)
-       VALUES ($1, $2, $3, $4::text, $5::text, $4::text, $5::text, now() + ($6::text || ' days')::interval, $7)
-       RETURNING id_user, trial_expires_at`,
-      [login, await hashPassword(password), ROLE_IDS.admin, first, last, String(TRIAL_DAYS), sendTo]
+       VALUES ($1, $2, $3, $4::text, $5::text, $4::text, $5::text, now() + interval '100 years', $6)
+       RETURNING id_user`,
+      [login, await hashPassword(password), ROLE_IDS.admin, first, last, sendTo]
     );
-    const expiresAt = u.rows[0].trial_expires_at;
-    const sent = await sendTrialAccess(sendTo, login, name, password, expiresAt);
+    const sent = await sendTrialAccess(sendTo, login, name, password);
     return res.status(201).json({
       ok: true,
-      data: { id_user: u.rows[0].id_user, email: login, sent_to: sendTo, password, expires_at: expiresAt, sent },
+      data: { id_user: u.rows[0].id_user, email: login, sent_to: sendTo, password, sent },
     });
   })
 );
@@ -670,13 +668,13 @@ router.post(
     const password = demoPassword();
     const r = await DB.getPool().query(
       `UPDATE users SET password_hash = $2 WHERE id_user = $1 AND trial_expires_at IS NOT NULL
-       RETURNING email, trial_sent_to, trial_expires_at, NULLIF(TRIM(CONCAT(organizer_first_name, ' ', organizer_last_name)), 'Organizador') AS name`,
+       RETURNING email, trial_sent_to, NULLIF(TRIM(CONCAT(organizer_first_name, ' ', organizer_last_name)), 'Organizador') AS name`,
       [String(req.params.id), await hashPassword(password)]
     );
     if (!r.rowCount) return res.status(404).json({ ok: false, message: "Esa prueba ya no existe" });
     const row = r.rows[0];
     const sendTo = row.trial_sent_to ?? row.email;
-    const sent = await sendTrialAccess(sendTo, row.email, row.name, password, row.trial_expires_at);
+    const sent = await sendTrialAccess(sendTo, row.email, row.name, password);
     return res.json({ ok: true, data: { email: row.email, sent_to: sendTo, password, sent } });
   })
 );
@@ -701,28 +699,14 @@ router.get(
       name: "Club Ñuñoa",
       email: "demo-clubnunoa@myttm.cl",
       password: "abcd-efgh-jkmn",
-      expiresAt: new Date(Date.now() + TRIAL_DAYS * 86_400_000),
     });
     return res.json({ ok: true, data: { subject: m.subject, html: m.html, mailConfigured } });
   })
 );
 
-// POST /api/v1/superadmin/trials/:id/extend — 14 días más (desde hoy si ya venció).
-router.post(
-  "/trials/:id/extend",
-  asyncHandler(async (req, res) => {
-    const r = await DB.getPool().query(
-      `UPDATE users SET trial_expires_at = GREATEST(trial_expires_at, now()) + ($2::text || ' days')::interval
-        WHERE id_user = $1 AND trial_expires_at IS NOT NULL
-        RETURNING trial_expires_at`,
-      [String(req.params.id), String(TRIAL_DAYS)]
-    );
-    if (!r.rowCount) return res.status(404).json({ ok: false, message: "Esa prueba ya no existe" });
-    return res.json({ ok: true, data: { expires_at: r.rows[0].trial_expires_at } });
-  })
-);
-
-// POST /api/v1/superadmin/trials/:id/activate — pasa a cuenta normal, sin vencimiento.
+// POST /api/v1/superadmin/trials/:id/activate — pasa a cuenta completa. Sus
+// campeonatos dejan de ser demo (siguen privados hasta que los publique); el
+// de práctica no.
 router.post(
   "/trials/:id/activate",
   asyncHandler(async (req, res) => {
@@ -730,7 +714,10 @@ router.post(
       `UPDATE users SET trial_expires_at = NULL WHERE id_user = $1 AND trial_expires_at IS NOT NULL`,
       [String(req.params.id)]
     );
-    if (!r.rowCount) return res.status(404).json({ ok: false, message: "Esa prueba ya no existe" });
+    if (!r.rowCount) return res.status(404).json({ ok: false, message: "Esa demo ya no existe" });
+    await DB.getPool().query(`UPDATE tournaments SET is_demo = FALSE WHERE created_by = $1 AND is_demo AND NOT is_practice`, [
+      String(req.params.id),
+    ]);
     return res.json({ ok: true });
   })
 );

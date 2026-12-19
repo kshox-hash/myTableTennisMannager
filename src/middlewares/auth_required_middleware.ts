@@ -17,17 +17,7 @@ declare global {
 }
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-// Con la prueba vencida igual puede cerrar sesión, cambiar su contraseña y
-// marcar avisos como leídos.
-const ALLOWED_WHEN_EXPIRED = [/\/api\/v\d+\/auth\//, /\/api\/v\d+\/notifications(\/|$|\?)/];
-
-export function blockedForExpiredTrial(req: Request): boolean {
-  if (READ_METHODS.has(req.method)) return false;
-  const url = req.originalUrl ?? req.url;
-  return !ALLOWED_WHEN_EXPIRED.some((re) => re.test(url));
-}
-
-type UserRow = { email: string; role: DbRole; trial_expired: boolean };
+type UserRow = { email: string; role: DbRole };
 const USER_CHECK_MS = 10_000;
 const userCheck = new Map<string, { at: number; row: UserRow }>();
 
@@ -88,8 +78,7 @@ export function authRequired(req: Request, res: Response, next: NextFunction) {
       ? Promise.resolve(known.row)
       : DB.getPool()
     .query<UserRow>(
-      `SELECT u.email, r.name AS role,
-              (u.trial_expires_at IS NOT NULL AND u.trial_expires_at < now()) AS trial_expired
+      `SELECT u.email, r.name AS role
        FROM users u JOIN roles r ON r.id_role = u.id_role
        WHERE u.id_user = $1 AND u.deleted_at IS NULL`,
       [req.user!.id_user]
@@ -111,16 +100,6 @@ export function authRequired(req: Request, res: Response, next: NextFunction) {
         });
       }
       req.user!.role = resolveEffectiveRole(row.email, row.role);
-      // Prueba gratis vencida: solo lectura. Puede entrar y ver todo, pero
-      // no crear ni cambiar nada (salvo sesión y avisos) hasta que el súper
-      // usuario la active o le dé más días.
-      if (row.trial_expired && req.user!.role !== "superadmin" && blockedForExpiredTrial(req)) {
-        return res.status(403).json({
-          ok: false,
-          code: "TRIAL_EXPIRED",
-          message: "Tu prueba gratis terminó. Puedes ver todo, pero para crear o editar escríbenos y activamos tu cuenta.",
-        });
-      }
       return next();
     })
     .catch(next);

@@ -1,13 +1,12 @@
-// Correo con el acceso a la prueba gratis de 14 días.
+// Correo con el acceso a la cuenta demo.
 // Los textos se editan acá; el logo, colores, cabecera y pie en ./layout.ts.
 import { BRAND, WEB_URL, callout, emailLayout, esc, label, p, steps } from "./layout";
 
-export function trialAccessEmail(opts: { name?: string | null; email: string; password: string; expiresAt: Date | string }) {
-  const until = new Date(opts.expiresAt).toLocaleDateString("es-CL", { day: "numeric", month: "long", timeZone: "America/Santiago" });
+export function trialAccessEmail(opts: { name?: string | null; email: string; password: string }) {
   const loginUrl = `${WEB_URL}/login`;
   const hello = opts.name ? `Hola ${esc(opts.name)},` : "Hola,";
 
-  const subject = "Tu prueba gratis de MyTTM está lista";
+  const subject = "Tu demo de MyTTM está lista";
 
   // El correo va dentro de un link propio (sin subrayado) para que Gmail no
   // lo convierta en un link azul.
@@ -23,14 +22,14 @@ export function trialAccessEmail(opts: { name?: string | null; email: string; pa
     </table>`;
 
   const html = emailLayout({
-    preheader: `14 días para organizar tus campeonatos con MyTTM (hasta el ${until}).`,
-    eyebrow: `Prueba gratis · hasta el ${until}`,
-    title: "Tu prueba gratis está lista",
+    preheader: "Arma un campeonato de práctica y recorre todo el programa.",
+    eyebrow: "Cuenta demo",
+    title: "Tu demo está lista",
     body:
       p(hello) +
       p(
-        `Ya tienes acceso a <strong>MyTTM</strong> por <strong>14 días</strong>. ` +
-          `Es una cuenta real: los campeonatos que crees quedan guardados y tus jugadores se pueden inscribir.`
+        `Ya tienes una cuenta demo de <strong>MyTTM</strong> para conocer el programa por dentro. ` +
+          `Es cerrada: los campeonatos que crees son privados y solo tú los ves.`
       ) +
       label("Tus datos para entrar") +
       access,
@@ -38,13 +37,13 @@ export function trialAccessEmail(opts: { name?: string | null; email: string; pa
     after:
       label("Qué puedes hacer") +
       steps([
-        { title: "Crea tu campeonato", text: "Categorías, formato y fechas en un par de minutos." },
-        { title: "Abre las inscripciones", text: "Tus jugadores se inscriben y pagan desde su teléfono." },
-        { title: "Juega en vivo", text: "Grupos, llaves y mesas se actualizan solos hasta la final." },
+        { title: "Arma un campeonato de práctica", text: "Se crea solo, con jugadores ficticios, grupos y llaves ya en juego." },
+        { title: "Maneja la mesa de control", text: "Inscripción, grupos, llave, mesas y resultados, todo desde un lugar." },
+        { title: "Prueba el marcador del árbitro", text: "Desde una tablet o celular, punto a punto y en vivo." },
       ]) +
       p("Al entrar te mostramos un recorrido corto por todo esto.") +
       callout(
-        `<strong style="color:${BRAND.ink}">Recuerda que esta es una demo.</strong> Puedes solicitar el programa completo, que es gratis: ` +
+        `<strong style="color:${BRAND.ink}">Recuerda que esta es una demo.</strong> Puedes solicitar el programa completo: ` +
           `responde este correo o escríbenos a <a href="mailto:${esc(BRAND.contactEmail)}" style="color:${BRAND.ink};font-weight:bold">${esc(BRAND.contactEmail)}</a>.`
       ) +
       `<p style="margin:0 0 14px;font-size:13px;line-height:1.6;color:${BRAND.muted}">Te recomendamos cambiar la contraseña desde tu perfil.</p>`,
@@ -53,18 +52,18 @@ export function trialAccessEmail(opts: { name?: string | null; email: string; pa
   const text = [
     hello,
     "",
-    `Ya tienes acceso a MyTTM por 14 días, hasta el ${until}. Es una cuenta real: los campeonatos que crees quedan guardados.`,
+    "Ya tienes una cuenta demo de MyTTM. Es cerrada: los campeonatos que crees son privados y solo tú los ves.",
     "",
     `Entra en: ${loginUrl}`,
     `Correo: ${opts.email}`,
     `Contraseña: ${opts.password}`,
     "",
     "Qué puedes hacer:",
-    "1. Crea tu campeonato: categorías, formato y fechas en un par de minutos.",
-    "2. Abre las inscripciones: tus jugadores se inscriben y pagan desde su teléfono.",
-    "3. Juega en vivo: grupos, llaves y mesas se actualizan solos hasta la final.",
+    "1. Arma un campeonato de práctica: se crea solo, con jugadores ficticios.",
+    "2. Maneja la mesa de control: inscripción, grupos, llave, mesas y resultados.",
+    "3. Prueba el marcador del árbitro desde una tablet o celular.",
     "",
-    "Recuerda que esta es una demo. Puedes solicitar el programa completo, que es gratis: responde este correo.",
+    "Recuerda que esta es una demo. Puedes solicitar el programa completo: responde este correo.",
     "",
     `¿Dudas? Escríbenos a ${BRAND.contactEmail}`,
   ].join("\n");

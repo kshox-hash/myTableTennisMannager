@@ -3,6 +3,8 @@
 // createDemoAccount() crea un organizador temporal con un campeonato de
 // ejemplo con un formato distinto en cada categoría:
 //   - Todo Competidor: grupos + llave, a medias (un partido en vivo en la mesa 1).
+//   - Serie A: grupos terminados, lista para sortear la llave (se ven los clasificados).
+//   - Serie B: grupos en juego con la llave adelantada (clasificados por ubicar).
 //   - Damas: todos contra todos, terminada.
 //   - Senior +40: grupos con Copa de Oro y Plata, terminada (campeón de cada copa).
 //   - Sub-15: todavía en inscripciones, con pagos pendientes.
@@ -138,7 +140,7 @@ export async function createDemoAccount(opts: {
 async function seedTournament(
   owner: string,
   organization: string | null,
-  opts: { name?: string; description?: string; withRanking?: boolean } = {}
+  opts: { name?: string; description?: string; withRanking?: boolean; practice?: boolean } = {}
 ): Promise<string> {
   const pool = DB.getPool();
   const q = (sql: string, p: unknown[] = []) => pool.query(sql, p);
@@ -159,14 +161,16 @@ async function seedTournament(
     visibility: "private",
     ranking_level: "local",
     categories: [
-      { category_type: "Todo Competidor", category_range: "General", gender: "mixed", competition_format: "groups_bracket", inscription_price: 5000, quotas: null, qualifiers_per_group: 2 },
-      { category_type: "Damas", category_range: "Todo Competidor", gender: "female", competition_format: "round_robin", inscription_price: 5000, quotas: null },
-      { category_type: "Senior", category_range: "+40", gender: "mixed", competition_format: "groups_bracket", inscription_price: 5000, quotas: null, qualifiers_per_group: 2, createSilverPair: true },
-      { category_type: "Sub-15", category_range: "Juvenil", gender: "mixed", competition_format: "groups_bracket", inscription_price: 3000, quotas: 16, qualifiers_per_group: 2 },
+      { category_type: "Todo Competidor", category_range: "General", gender: "mixed", competition_format: "groups_bracket", inscription_price: 5000, quotas: null, qualifiers_per_group: 2, priority: 1 },
+      { category_type: "Serie A", category_range: "Adultos", gender: "mixed", competition_format: "groups_bracket", inscription_price: 5000, quotas: null, qualifiers_per_group: 2, priority: 2 },
+      { category_type: "Serie B", category_range: "Adultos", gender: "mixed", competition_format: "groups_bracket", inscription_price: 5000, quotas: null, qualifiers_per_group: 2, priority: 3 },
+      { category_type: "Damas", category_range: "Todo Competidor", gender: "female", competition_format: "round_robin", inscription_price: 5000, quotas: null, priority: 4 },
+      { category_type: "Senior", category_range: "+40", gender: "mixed", competition_format: "groups_bracket", inscription_price: 5000, quotas: null, qualifiers_per_group: 2, createSilverPair: true, priority: 5 },
+      { category_type: "Sub-15", category_range: "Juvenil", gender: "mixed", competition_format: "groups_bracket", inscription_price: 3000, quotas: 16, qualifiers_per_group: 2, priority: 6 },
     ],
   });
   const t: string = created.data.id_tournament;
-  await q(`UPDATE tournaments SET is_demo = TRUE WHERE id_tournament = $1`, [t]);
+  await q(`UPDATE tournaments SET is_demo = TRUE, is_practice = $2 WHERE id_tournament = $1`, [t, opts.practice === true]);
   // Ranking propio del organizador demo (para el paso "Ranking e historial").
   if (opts.withRanking !== false) {
     await call("POST", `/tournament/admin/tournaments/${t}/ranking`, { mode: "new", name: "Ranking Demo" });
@@ -181,6 +185,8 @@ async function seedTournament(
   const main = cats.find((c) => c.category_type === "Todo Competidor")!;
   const senior = cats.find((c) => c.silver_category_id)!;
   const silverId = senior.silver_category_id!;
+  const serieA = cats.find((c) => c.category_type === "Serie A")!;
+  const serieB = cats.find((c) => c.category_type === "Serie B")!;
   const damas = cats.find((c) => c.category_type === "Damas")!;
   const sub15 = cats.find((c) => c.category_type === "Sub-15")!;
 
@@ -233,21 +239,25 @@ async function seedTournament(
 
   const seniorBirth = () => `${rnd(1960, 1985)}-0${rnd(1, 9)}-1${rnd(0, 9)}`;
   const mainPlayers = await makePlayers(24, (i) => i % 6 === 0, adultBirth);
+  const serieAPlayers = await makePlayers(16, (i) => i % 7 === 0, adultBirth);
+  const serieBPlayers = await makePlayers(16, (i) => i % 7 === 0, adultBirth);
   const damasPlayers = await makePlayers(6, () => true, adultBirth);
   const seniorPlayers = await makePlayers(16, (i) => i % 5 === 0, seniorBirth);
   const subPlayers = await makePlayers(11, (i) => i % 3 === 0, kidBirth);
   await enroll(mainPlayers, main.id_category, { closed: true });
+  await enroll(serieAPlayers, serieA.id_category, { closed: true, offset: 1 });
+  await enroll(serieBPlayers, serieB.id_category, { closed: true, offset: 4 });
   await enroll(damasPlayers, damas.id_category, { closed: true, offset: 3 });
   await enroll(seniorPlayers, senior.id_category, { closed: true, offset: 2 });
   await enroll(subPlayers, sub15.id_category, { paidRatio: 0.6, offset: 5 });
 
-  const level = new Map<string, number>([...mainPlayers, ...damasPlayers, ...seniorPlayers].map((p) => [p, 20 + Math.random() * 70]));
+  const level = new Map<string, number>([...mainPlayers, ...serieAPlayers, ...serieBPlayers, ...damasPlayers, ...seniorPlayers].map((p) => [p, 20 + Math.random() * 70]));
   const result = makeResult(level);
 
   const pendingGroup = async (cat: string) =>
     (
       await q(
-        `SELECT gm.id_match, gm.player1_id, gm.player2_id
+        `SELECT gm.id_match, gm.id_group, gm.player1_id, gm.player2_id
            FROM group_matches gm JOIN category_groups cg ON cg.id_group = gm.id_group
           WHERE cg.id_category = $1 AND gm.winner_id IS NULL AND gm.player1_id IS NOT NULL AND gm.player2_id IS NOT NULL`,
         [cat]
@@ -292,6 +302,23 @@ async function seedTournament(
   await playBracketToEnd(silverId);
   await finish(senior.id_category);
   await finish(silverId);
+
+  // Serie A: grupos terminados y la llave sin sortear.
+  await playAllGroups(serieA.id_category);
+
+  // Serie B: la llave se adelanta con los grupos en juego. Dos grupos terminan
+  // (sus clasificados esperan lugar), uno va a medias y el otro no empieza.
+  await call("POST", `/tournament/${t}/categories/${serieB.id_category}/start-groups`, { best_of_sets: 3, group_size_mode: "fours" });
+  await call("POST", `/tournament/${t}/categories/${serieB.id_category}/start-bracket`, { best_of_sets: 5, early: true });
+  const groupsB = (
+    await q(`SELECT id_group FROM category_groups WHERE id_category = $1 ORDER BY sort_order, group_name`, [serieB.id_category])
+  ).rows.map((r: any) => r.id_group as string);
+  const pendB = await pendingGroup(serieB.id_category);
+  const toPlayB = groupsB.flatMap((g, i) => {
+    const ms = pendB.filter((m: any) => m.id_group === g);
+    return i < 2 ? ms : i === 2 ? ms.slice(0, 3) : [];
+  });
+  for (const m of toPlayB) await call("POST", `/bracket/matches/${m.id_match}/result`, result(m.player1_id, m.player2_id, 3));
 
   // Todo Competidor: grupos jugados, llave a medias.
   await playGroups(main.id_category);
@@ -361,7 +388,7 @@ const practiceInProgress = new Set<string>();
 
 export async function findPracticeTournament(idUser: string): Promise<string | null> {
   const r = await DB.getPool().query(
-    `SELECT id_tournament FROM tournaments WHERE created_by = $1 AND is_demo ORDER BY created_at DESC LIMIT 1`,
+    `SELECT id_tournament FROM tournaments WHERE created_by = $1 AND is_practice ORDER BY created_at DESC LIMIT 1`,
     [idUser]
   );
   return r.rows[0]?.id_tournament ?? null;
@@ -377,6 +404,7 @@ export async function createPracticeTournament(idUser: string): Promise<string> 
       name: "Campeonato de práctica",
       description: "Para recorrer MyTTM: es privado, los jugadores son ficticios y no suma al ranking. Bórralo cuando quieras.",
       withRanking: false,
+      practice: true,
     });
   } catch (e) {
     await deletePracticeTournament(idUser).catch(() => undefined);
@@ -390,7 +418,7 @@ export async function deletePracticeTournament(idUser: string): Promise<void> {
   const pool = DB.getPool();
   const { AdminTournamentRepository } = await import("../tournament/admin/admin_tournament_repository");
   const repo = new AdminTournamentRepository();
-  const ts = (await pool.query(`SELECT id_tournament FROM tournaments WHERE created_by = $1 AND is_demo`, [idUser])).rows;
+  const ts = (await pool.query(`SELECT id_tournament FROM tournaments WHERE created_by = $1 AND is_practice`, [idUser])).rows;
   for (const r of ts) await repo.deleteTournament(r.id_tournament, idUser);
   await pool.query(`DELETE FROM users WHERE demo_owner = $1`, [idUser]);
 }
