@@ -240,7 +240,9 @@ async function seedTournament(
   const seniorBirth = () => `${rnd(1960, 1985)}-0${rnd(1, 9)}-1${rnd(0, 9)}`;
   const mainPlayers = await makePlayers(24, (i) => i % 6 === 0, adultBirth);
   const serieAPlayers = await makePlayers(16, (i) => i % 7 === 0, adultBirth);
-  const serieBPlayers = await makePlayers(16, (i) => i % 7 === 0, adultBirth);
+  // En la Serie B juega también el dueño de la demo: así, en la vista de
+  // Jugador, ve su grupo y su próximo partido como cualquier inscrito.
+  const serieBPlayers = [owner, ...(await makePlayers(15, (i) => i % 7 === 0, adultBirth))];
   const damasPlayers = await makePlayers(6, () => true, adultBirth);
   const seniorPlayers = await makePlayers(16, (i) => i % 5 === 0, seniorBirth);
   const subPlayers = await makePlayers(11, (i) => i % 3 === 0, kidBirth);
@@ -252,6 +254,7 @@ async function seedTournament(
   await enroll(subPlayers, sub15.id_category, { paidRatio: 0.6, offset: 5 });
 
   const level = new Map<string, number>([...mainPlayers, ...serieAPlayers, ...serieBPlayers, ...damasPlayers, ...seniorPlayers].map((p) => [p, 20 + Math.random() * 70]));
+  level.set(owner, 1e6); // el dueño gana sus partidos: su rendimiento no parte en cero
   const result = makeResult(level);
 
   const pendingGroup = async (cat: string) =>
@@ -307,18 +310,30 @@ async function seedTournament(
   await playAllGroups(serieA.id_category);
 
   // Serie B: la llave se adelanta con los grupos en juego. Dos grupos terminan
-  // (sus clasificados esperan lugar), uno va a medias y el otro no empieza.
+  // (sus clasificados esperan lugar), el del dueño va a medias (le queda un
+  // partido, llamado a la mesa 3) y el otro no empieza.
   await call("POST", `/tournament/${t}/categories/${serieB.id_category}/start-groups`, { best_of_sets: 3, group_size_mode: "fours" });
   await call("POST", `/tournament/${t}/categories/${serieB.id_category}/start-bracket`, { best_of_sets: 5, early: true });
   const groupsB = (
     await q(`SELECT id_group FROM category_groups WHERE id_category = $1 ORDER BY sort_order, group_name`, [serieB.id_category])
   ).rows.map((r: any) => r.id_group as string);
   const pendB = await pendingGroup(serieB.id_category);
-  const toPlayB = groupsB.flatMap((g, i) => {
-    const ms = pendB.filter((m: any) => m.id_group === g);
-    return i < 2 ? ms : i === 2 ? ms.slice(0, 3) : [];
-  });
+  const isMine = (m: any) => m.player1_id === owner || m.player2_id === owner;
+  const mine = pendB.filter(isMine);
+  const myGroup = mine[0]?.id_group;
+  const toPlayB = [
+    ...groupsB
+      .filter((g) => g !== myGroup)
+      .slice(0, 2)
+      .flatMap((g) => pendB.filter((m: any) => m.id_group === g)),
+    ...mine.slice(0, -1),
+    ...pendB.filter((m: any) => m.id_group === myGroup && !isMine(m)).slice(0, 1),
+  ];
   for (const m of toPlayB) await call("POST", `/bracket/matches/${m.id_match}/result`, result(m.player1_id, m.player2_id, 3));
+  const myNext = mine[mine.length - 1];
+  if (myNext) {
+    await call("PATCH", `/tournament/tables/assign`, { id_match: myNext.id_match, match_type: "group", table_number: 3 }).catch(() => undefined);
+  }
 
   // Todo Competidor: grupos jugados, llave a medias.
   await playGroups(main.id_category);
@@ -392,6 +407,12 @@ export async function findPracticeTournament(idUser: string): Promise<string | n
     [idUser]
   );
   return r.rows[0]?.id_tournament ?? null;
+}
+
+/** ¿El dueño está inscrito como jugador en su campeonato de práctica? */
+export async function isPlayingPractice(idUser: string, idTournament: string): Promise<boolean> {
+  const r = await DB.getPool().query(`SELECT 1 FROM enrollments WHERE id_tournament = $1 AND id_user = $2 LIMIT 1`, [idTournament, idUser]);
+  return (r.rowCount ?? 0) > 0;
 }
 
 export async function createPracticeTournament(idUser: string): Promise<string> {

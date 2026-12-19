@@ -1,4 +1,5 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
+import jwt from "jsonwebtoken";
 import { asyncHandler } from "../../middlewares/wrap_async_middleware";
 import { PublicTournamentRepository } from "./public_tournament_repository";
 import { RankingRepository } from "../../ranking/ranking_repository";
@@ -13,7 +14,10 @@ const router = Router();
 // (ver shared_cache). Solo bajo /public: por este router pasan también rutas
 // de organizador que NO se deben compartir. El detalle de un partido (marcador
 // del stream, consulta cada 1 s) dura 1 s; el resto 2 s.
-router.use("/public", sharedCache((req) => (req.originalUrl.includes("/public/matches/") ? 1000 : 2000)));
+// Con ?demo=1 (dueño de una cuenta demo mirando su campeonato cerrado) la
+// respuesta es solo para él: no se guarda ni se comparte.
+const shared = sharedCache((req) => (req.originalUrl.includes("/public/matches/") ? 1000 : 2000));
+router.use("/public", (req, res, next) => (req.query.demo ? next() : shared(req, res, next)));
 const repo = new PublicTournamentRepository();
 const rankingRepo = new RankingRepository();
 
@@ -75,13 +79,27 @@ function displayStatus(status: string, eventDate: string | Date | null, category
 
 // Campeonatos demo (cuentas de prueba): no existen para el público, ni por
 // link directo. Cualquier ruta de este router con :id_tournament responde 404.
-async function isDemoTournament(id: string): Promise<boolean> {
+// Única excepción: su dueño, con su sesión y ?demo=1 (vista de Jugador de la demo).
+async function isHiddenDemo(id: string, req: Request): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
-  const r = await DB.getPool().query(`SELECT 1 FROM tournaments WHERE id_tournament = $1 AND is_demo`, [id]);
-  return (r.rowCount ?? 0) > 0;
+  const r = await DB.getPool().query<{ created_by: string }>(
+    `SELECT created_by FROM tournaments WHERE id_tournament = $1 AND is_demo`,
+    [id]
+  );
+  if (!r.rows[0]) return false;
+  return !req.query.demo || viewerId(req) !== r.rows[0].created_by;
+}
+function viewerId(req: Request): string | null {
+  const [type, token] = (req.headers.authorization ?? "").split(" ");
+  if (type !== "Bearer" || !token || !process.env.JWT_SECRET) return null;
+  try {
+    return (jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] }) as { id_user?: string }).id_user ?? null;
+  } catch {
+    return null;
+  }
 }
 router.param("id_tournament", (req, res, next, id) => {
-  isDemoTournament(String(id))
+  isHiddenDemo(String(id), req)
     .then((demo) => (demo ? res.status(404).json({ ok: false, message: "Campeonato no encontrado" }) : next()))
     .catch(next);
 });
@@ -484,7 +502,7 @@ router.get(
       return res.status(400).json({ ok: false, message: "match_type inválido" });
     }
     const data = await repo.getMatchDetail(matchType, req.params.id_match);
-    if (!data || (data.id_tournament && (await isDemoTournament(String(data.id_tournament))))) {
+    if (!data || (data.id_tournament && (await isHiddenDemo(String(data.id_tournament), req)))) {
       return res.status(404).json({ ok: false, message: "Partido no encontrado" });
     }
     return res.json({ ok: true, data });
