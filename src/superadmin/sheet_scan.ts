@@ -50,11 +50,12 @@ const SCHEMA = {
 } as const;
 
 const PROMPT = `Esta es la foto de una hoja de grupo de un torneo de tenis de mesa, llenada a mano. Puede venir girada o con sombra.
-Arriba está el número de grupo y la mesa. Abajo hay bloques "PARTIDO N · a vs b" (3, 6 o 10 según el grupo); cada bloque tiene impresos el nombre del jugador izquierdo y del derecho, y 5 filas de set con: un círculo "GANA" por jugador (izq y der, en ese orden) y dos cajitas de "PUNTOS DEL QUE PERDIÓ". Al final del bloque hay una fila "NO SE PRESENTÓ / SE RETIRÓ" con un círculo por jugador.
+Arriba está el número de grupo, la mesa y "MEJOR DE" (3, 5 o 7 sets). Abajo hay hasta 6 bloques "PARTIDO N · a vs b" (algunos lugares pueden estar vacíos); cada bloque tiene impresos el nombre del jugador izquierdo y del derecho, y una fila por set (3, 5 o 7) con: un círculo "GANA" por jugador (izq y der, en ese orden) y dos cajitas de "PUNTOS DEL QUE PERDIÓ". Al final del bloque hay una fila "NO SE PRESENTÓ / SE RETIRÓ" con un círculo por jugador.
 
 Lee cada partido:
 - izq / der: los nombres impresos, tal cual.
-- sets: solo las filas con algo marcado o escrito, en orden; fila = el número de la fila (1 a 5).
+- numero: el N impreso en "PARTIDO N".
+- sets: solo las filas con algo marcado o escrito, en orden; fila = el número de la fila (1 a 7).
   - gana: el lado cuyo círculo está relleno; "ambos" si están rellenos los dos; "ninguno" si ninguno.
   - perdedor: los puntos escritos en las cajitas como un número (cajita izquierda vacía = número de un dígito; "0" es un número válido). null si están vacías o no se leen.
 - no_jugo: el lado cuyo círculo "NO SE PRESENTÓ / SE RETIRÓ" está relleno; "ambos" o "ninguno" igual que arriba.
@@ -105,12 +106,12 @@ export function resolveScan(raw: RawScan): SheetScan {
       const rows = [...p.sets].sort((a, b) => a.fila - b.fila);
       rows.forEach((s, i) => {
         const n = `Set ${s.fila}`;
-        if (s.fila !== i + 1) dudas.push(`${n}: hay una fila vacía antes`);
+        if (s.fila !== i + 1) dudas.push(`${n}: el set anterior quedó vacío`);
         const loser = s.perdedor;
-        if (loser != null && (loser < 0 || loser > 40)) dudas.push(`${n}: ${loser} puntos no es posible`);
-        if (s.gana === "ambos") { dudas.push(`${n}: están marcados los dos círculos`); sets.push({ izq: null, der: null, gana: null }); return; }
+        if (loser != null && (loser < 0 || loser > 40)) dudas.push(`${n}: ${loser} puntos no es un resultado posible`);
+        if (s.gana === "ambos") { dudas.push(`${n}: hay dos ganadores marcados`); sets.push({ izq: null, der: null, gana: null }); return; }
         if (s.gana === "ninguno") {
-          dudas.push(loser == null ? `${n}: no se lee nada` : `${n}: tiene puntos pero falta marcar quién ganó`);
+          dudas.push(loser == null ? `${n}: no se lee nada` : `${n}: falta marcar quién ganó`);
           sets.push({ izq: null, der: null, gana: null });
           return;
         }
@@ -127,14 +128,12 @@ export function resolveScan(raw: RawScan): SheetScan {
       } else if (no) {
         gana = no === "izq" ? "der" : "izq";
       } else if (!sets.length) {
-        dudas.push("No hay sets anotados");
+        dudas.push("Sin anotar");
       } else if (wi === wd) {
-        dudas.push(`Van ${wi}-${wd} en sets: falta un set o hay uno mal marcado`);
+        dudas.push(`Quedó ${wi} - ${wd} en sets: nadie ganó el partido`);
       } else {
         gana = wi > wd ? "izq" : "der";
-        // Al mejor de 3 se gana con 2 sets, al mejor de 5 con 3.
-        const top = Math.max(wi, wd), bottom = Math.min(wi, wd);
-        if (top < 2 || (top === 2 && bottom === 2) || top > 3) dudas.push(`${top}-${bottom} en sets no es un resultado que termine el partido`);
+        // El "mejor de" lo revisa la web con el formato real del partido.
       }
 
       return {
