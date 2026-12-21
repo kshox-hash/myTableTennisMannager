@@ -46,6 +46,19 @@ export type ReadyMatch = {
   referee_id?:   string | null;
 };
 
+/** Persona que ya está en una mesa: jugando o arbitrando. */
+export interface BusyPerson {
+  name: string;
+  table_number: number;
+  refereeing: boolean;
+}
+
+export class TableBusyError extends Error {
+  constructor(code: "PLAYER_ALREADY_PLAYING" | "REFEREE_BUSY", readonly person: BusyPerson) {
+    super(code);
+  }
+}
+
 export class TablesRepository {
   private pool: Pool;
   private notifications: NotificationsRepository;
@@ -202,6 +215,31 @@ export class TablesRepository {
       if (r.referee_id) busy.add(r.referee_id);
     }
     return busy;
+  }
+
+  // Quién de `ids` está en una mesa, en cuál y haciendo qué. Sin contar el
+  // propio partido: cambiarlo de mesa no es estar en dos a la vez.
+  private async findBusy(id_tournament: string, ids: (string | null)[], id_match: string, client: PoolClient): Promise<BusyPerson | null> {
+    const res = await client.query<BusyPerson>(
+      `WITH on_table AS (
+         SELECT gm.player1_id, gm.player2_id, gm.referee_id, gm.table_number
+           FROM group_matches gm JOIN category_groups cg ON cg.id_group = gm.id_group
+          WHERE cg.id_tournament = $1 AND gm.table_number IS NOT NULL AND gm.id_match != $3
+         UNION ALL
+         SELECT player1_id, player2_id, referee_id, table_number
+           FROM bracket_matches
+          WHERE id_tournament = $1 AND table_number IS NOT NULL AND id_match != $3
+       )
+       SELECT COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), 'Un jugador') AS name,
+              t.table_number,
+              (t.referee_id = u.id_user AND u.id_user NOT IN (COALESCE(t.player1_id, t.referee_id), COALESCE(t.player2_id, t.referee_id))) IS TRUE AS refereeing
+         FROM on_table t
+         JOIN users u ON u.id_user IN (t.player1_id, t.player2_id, t.referee_id)
+        WHERE u.id_user = ANY($2::uuid[])
+        LIMIT 1`,
+      [id_tournament, ids.filter(Boolean), id_match]
+    );
+    return res.rows[0] ?? null;
   }
 
   // Partidos sin mesa asignada, ambos jugadores definidos y sin resultado
@@ -378,6 +416,7 @@ export class TablesRepository {
       id_category: string;
       category_type: string;
       category_range: string;
+      table_number: number | null;
     };
 
     // "Mesa libre" y "nadie juega 2 partidos a la vez" son condiciones que
@@ -402,7 +441,7 @@ export class TablesRepository {
       const playersRes =
         match_type === "group"
           ? await client.query<MatchRow>(
-              `SELECT gm.player1_id, gm.player2_id, gm.referee_id, cg.id_tournament, tc.id_category, tc.category_type, tc.category_range
+              `SELECT gm.player1_id, gm.player2_id, gm.referee_id, gm.table_number, cg.id_tournament, tc.id_category, tc.category_type, tc.category_range
                FROM group_matches gm
                JOIN category_groups cg ON cg.id_group = gm.id_group
                JOIN tournament_categories tc ON tc.id_category = cg.id_category
@@ -410,7 +449,7 @@ export class TablesRepository {
               [id_match]
             )
           : await client.query<MatchRow>(
-              `SELECT bm.player1_id, bm.player2_id, bm.referee_id, bm.id_tournament, tc.id_category, tc.category_type, tc.category_range
+              `SELECT bm.player1_id, bm.player2_id, bm.referee_id, bm.table_number, bm.id_tournament, tc.id_category, tc.category_type, tc.category_range
                FROM bracket_matches bm
                JOIN tournament_categories tc ON tc.id_category = bm.id_category
                WHERE bm.id_match = $1`,
@@ -445,22 +484,22 @@ export class TablesRepository {
         throw new Error("TABLE_ALREADY_OCCUPIED");
       }
 
-      const busyPlayers = await this.getBusyPlayerIds(match.id_tournament, client);
-      if (
-        (match.player1_id && busyPlayers.has(match.player1_id)) ||
-        (match.player2_id && busyPlayers.has(match.player2_id))
-      ) {
+      const busyPlayer = await this.findBusy(match.id_tournament, [match.player1_id, match.player2_id], id_match, client);
+      if (busyPlayer) {
         await client.query("ROLLBACK");
-        throw new Error("PLAYER_ALREADY_PLAYING");
+        throw new TableBusyError("PLAYER_ALREADY_PLAYING", busyPlayer);
       }
-      if (match.referee_id && busyPlayers.has(match.referee_id)) {
+      const busyReferee = await this.findBusy(match.id_tournament, [match.referee_id], id_match, client);
+      if (busyReferee) {
         await client.query("ROLLBACK");
-        throw new Error("REFEREE_BUSY");
+        throw new TableBusyError("REFEREE_BUSY", busyReferee);
       }
 
       // ¿Se está llamando fuera del orden de la cola? (el despacho por
       // horario confirmado no cuenta: ese orden ya lo fijó el organizador).
-      queueBefore = opts.scheduled ? [] : await this.getDispatchQueue(match.id_tournament);
+      // Cambiar de mesa un partido ya llamado tampoco se salta a nadie.
+      const moving = match.table_number !== null;
+      queueBefore = opts.scheduled || moving ? [] : await this.getDispatchQueue(match.id_tournament);
       const position = queueBefore.findIndex((q) => q.id_match === id_match);
       outOfOrder = !opts.scheduled && queueBefore.length > 0 && position !== 0;
       skipped = outOfOrder ? queueBefore.slice(0, Math.min(position < 0 ? 2 : position, 2)) : [];

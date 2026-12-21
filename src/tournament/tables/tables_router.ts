@@ -4,7 +4,7 @@ import { asyncHandler } from "../../middlewares/wrap_async_middleware";
 import { authRequired } from "../../middlewares/auth_required_middleware";
 import { requireRole } from "../../middlewares/require_role_middleware";
 import { requireTournamentOwnership } from "../../middlewares/require_tournament_ownership_middleware";
-import { TablesRepository } from "./tables_repository";
+import { TableBusyError, TablesRepository } from "./tables_repository";
 import DB from "../../db/db_configuration";
 
 const router = Router();
@@ -128,11 +128,14 @@ router.patch(
       if (err instanceof Error && err.message === "TABLE_ALREADY_OCCUPIED") {
         return res.status(409).json({ ok: false, message: "Esa mesa ya está ocupada por otro partido" });
       }
-      if (err instanceof Error && err.message === "PLAYER_ALREADY_PLAYING") {
-        return res.status(409).json({ ok: false, message: "Uno de los dos jugadores ya está en otra mesa (jugando o arbitrando)" });
-      }
-      if (err instanceof Error && err.message === "REFEREE_BUSY") {
-        return res.status(409).json({ ok: false, message: "El árbitro de este partido está en otra mesa (jugando o arbitrando)" });
+      if (err instanceof TableBusyError) {
+        const { name, table_number: table, refereeing } = err.person;
+        const doing = `está ${refereeing ? "arbitrando" : "jugando"} en la mesa ${table}`;
+        const message =
+          err.message === "REFEREE_BUSY"
+            ? `El árbitro ${name} ${doing}. Espera a que termine o elige otro árbitro.`
+            : `${name} ${doing}. Espera a que termine.`;
+        return res.status(409).json({ ok: false, message });
       }
       if (err instanceof Error && err.message === "MATCH_NOT_FOUND") {
         return res.status(404).json({ ok: false, message: "Partido no encontrado" });
