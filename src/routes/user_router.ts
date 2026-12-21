@@ -1,4 +1,7 @@
 import { Router } from "express";
+import { z } from "zod";
+import DB from "../db/db_configuration";
+import { comparePassword, hashPassword } from "../bcrypt/bcrypt";
 import { authRequired } from "../middlewares/auth_required_middleware";
 import { requireRole } from "../middlewares/require_role_middleware";
 import { validateBody } from "../middlewares/validate_body_middleware";
@@ -19,6 +22,37 @@ userRouter.get("/me", authRequired, asyncHandler(controller.me));
 
 // PUT /api/v1/users/me/avatar-frame — ponerse o sacarse un marco de avatar
 userRouter.put("/me/avatar-frame", authRequired, asyncHandler(controller.setAvatarFrame));
+
+// PUT /api/v1/users/me/password — body { current_password?, new_password }.
+// Pide la contraseña actual si la cuenta tiene una; una cuenta solo con Google
+// (sin contraseña) puede ponerse una sin la actual.
+userRouter.put(
+  "/me/password",
+  authRequired,
+  asyncHandler(async (req, res) => {
+    const p = z
+      .object({
+        current_password: z.string().max(100).optional(),
+        new_password: z.string().min(8, "La contraseña nueva debe tener al menos 8 caracteres").max(100),
+      })
+      .safeParse(req.body);
+    if (!p.success) return res.status(400).json({ ok: false, message: p.error.issues[0]?.message ?? "Datos inválidos" });
+    const pool = DB.getPool();
+    const r = await pool.query<{ password_hash: string | null }>(
+      `SELECT password_hash FROM users WHERE id_user = $1 AND deleted_at IS NULL`,
+      [req.user!.id_user]
+    );
+    if (!r.rows[0]) return res.status(404).json({ ok: false, message: "Cuenta no encontrada" });
+    const current = r.rows[0].password_hash;
+    if (current) {
+      if (!p.data.current_password || !(await comparePassword(p.data.current_password, current))) {
+        return res.status(400).json({ ok: false, message: "La contraseña actual no es correcta" });
+      }
+    }
+    await pool.query(`UPDATE users SET password_hash = $2 WHERE id_user = $1`, [req.user!.id_user, await hashPassword(p.data.new_password)]);
+    return res.json({ ok: true, data: { hadPassword: !!current } });
+  })
+);
 
 // GET /api/v1/users/me/stats
 userRouter.get("/me/stats", authRequired, asyncHandler(controller.stats));
