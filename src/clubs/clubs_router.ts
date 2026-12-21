@@ -94,12 +94,13 @@ const selectedSchema = z.object({
   selected: z.boolean(),
 });
 
-// POST /api/v1/clubs — solo superadmin: los clubes los controla MyTTM. Un
-// organizador pide el suyo con POST /clubs/requests.
+// POST /api/v1/clubs — un organizador crea SU club (uno por cuenta: hasClub +
+// idx_clubs_one_per_admin). El súper usuario agrega clubes al catálogo por
+// /superadmin/clubs.
 router.post(
   "/",
   authRequired,
-  requireRole("superadmin"),
+  requireRole("admin"),
   asyncHandler(async (req, res) => {
     const p = createSchema.safeParse(req.body);
     if (!p.success) return res.status(400).json({ ok: false, message: "Datos inválidos", issues: p.error.issues });
