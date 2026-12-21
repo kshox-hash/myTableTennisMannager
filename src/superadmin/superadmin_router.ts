@@ -469,6 +469,37 @@ router.post(
   })
 );
 
+// POST /api/v1/superadmin/organizers — body { email, password, first_name, last_name }.
+// Crea la cuenta de un organizador que todavía no tiene cuenta (queda lista para
+// entrar con esa contraseña). Si el correo ya tiene cuenta, no se toca su
+// contraseña: solo se le da el rol de organizador.
+router.post(
+  "/organizers",
+  asyncHandler(async (req, res) => {
+    const p = z
+      .object({
+        email: z.string().trim().email("Correo inválido"),
+        password: passwordSchema,
+        first_name: z.string().trim().min(1, "Falta el nombre").max(100),
+        last_name: z.string().trim().max(100).optional(),
+      })
+      .safeParse(req.body);
+    if (!p.success) return res.status(400).json({ ok: false, message: p.error.issues[0]?.message ?? "Datos inválidos" });
+    const email = p.data.email.toLowerCase();
+    const pool = DB.getPool();
+    const found = await pool.query<{ id_user: string }>(`SELECT id_user FROM users WHERE LOWER(email) = $1`, [email]);
+    if (found.rows[0]) {
+      await pool.query(`UPDATE users SET id_role = $2 WHERE id_user = $1`, [found.rows[0].id_user, ROLE_IDS.admin]);
+      return res.json({ ok: true, data: { result: "promoted" } });
+    }
+    await pool.query(
+      `INSERT INTO users (email, password_hash, id_role, first_name, last_name) VALUES ($1, $2, $3, $4, $5)`,
+      [email, await hashPassword(p.data.password), ROLE_IDS.admin, p.data.first_name, p.data.last_name || null]
+    );
+    return res.status(201).json({ ok: true, data: { result: "created" } });
+  })
+);
+
 // PATCH /api/v1/superadmin/superadmins/:email/password — body { password }: fija o
 // cambia la contraseña de ese súper usuario (crea la cuenta si todavía no existe).
 router.patch(
