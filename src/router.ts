@@ -22,6 +22,7 @@ import leaguesRouter         from "./leagues/leagues_router";
 import appVersionRouter      from "./routes/app_version_router";
 import clubsRouter           from "./clubs/clubs_router";
 import superadminRouter      from "./superadmin/superadmin_router";
+import scanRouter            from "./superadmin/scan_router";
 import demoRouter            from "./demo/demo_router";
 import practiceRouter        from "./demo/practice_router";
 import refereesRouter        from "./referees/referees_router";
@@ -62,6 +63,7 @@ export default function registerRoutes(app: Express) {
   app.use(`/${path}/${version}/leagues`,     leaguesRouter);
   app.use(`/${path}/${version}/clubs`,       clubsRouter);
   app.use(`/${path}/${version}/superadmin`,  superadminRouter);
+  app.use(`/${path}/${version}/scan`,        scanRouter);
   app.use(`/${path}/${version}/app`,         appVersionRouter);
   app.use(`/${path}/${version}/demo-requests`, demoRouter);
   app.use(`/${path}/${version}/practice`,  practiceRouter);
