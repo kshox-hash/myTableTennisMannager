@@ -49,19 +49,19 @@ const SCHEMA = {
   },
 } as const;
 
-const PROMPT = `Esta es la foto de una hoja de grupo de un torneo de tenis de mesa, llenada a mano. Puede venir girada o con sombra.
-Arriba está el número de grupo, la mesa y "MEJOR DE" (3, 5 o 7 sets). Abajo hay hasta 6 bloques "PARTIDO N · a vs b" (algunos lugares pueden estar vacíos); cada bloque tiene impresos el nombre del jugador izquierdo y del derecho, y una fila por set (3, 5 o 7) con: un círculo "GANA" por jugador (izq y der, en ese orden) y dos cajitas de "PUNTOS DEL QUE PERDIÓ". Al final del bloque hay una fila "NO SE PRESENTÓ / SE RETIRÓ" con un círculo por jugador.
+const PROMPT = `Esta es la foto de la zona de partidos de una hoja de grupo de un torneo de tenis de mesa, llenada a mano. Puede venir girada o con sombra. Los jugadores van solo por número (los nombres no salen en la foto).
+Hay hasta 6 bloques "PARTIDO N" (algunos lugares pueden estar vacíos); debajo de ese título dice "a v/s b". Cada bloque tiene una fila por set (3, 5 o 7): el círculo "GANA a" a la izquierda, el número del set al centro, el círculo "GANA b" a la derecha y, al final de la fila, dos cajitas de "PUNTOS DEL QUE PERDIÓ". Después viene una fila marcada con "X" ("NO VINO O SE RETIRÓ") con un círculo por jugador, y al final una línea "GANA EL" donde el árbitro puede escribir a mano el número del ganador.
 
 Lee cada partido:
-- izq / der: los nombres impresos, tal cual.
+- izq / der: los números impresos en "a v/s b" (izq = a, der = b), como texto.
 - numero: el N impreso en "PARTIDO N".
 - sets: solo las filas con algo marcado o escrito, en orden; fila = el número de la fila (1 a 7).
   - gana: el lado cuyo círculo está relleno; "ambos" si están rellenos los dos; "ninguno" si ninguno.
   - perdedor: los puntos escritos en las cajitas como un número (cajita izquierda vacía = número de un dígito; "0" es un número válido). null si están vacías o no se leen.
-- no_jugo: el lado cuyo círculo "NO SE PRESENTÓ / SE RETIRÓ" está relleno; "ambos" o "ninguno" igual que arriba.
-- duda: si algo está tachado, corregido, rayado, fuera de su casilla o no se lee bien, descríbelo corto en español (ej. "set 2: el 7 puede ser 1"); si no, null.
+- no_jugo: el lado cuyo círculo de la fila "X" (NO VINO O SE RETIRÓ) está relleno; "ambos" o "ninguno" igual que arriba.
+- duda: si el número escrito en "GANA EL" no coincide con los círculos, dilo (ej. "GANA EL dice 4 pero los círculos dan al 1"). Si algo está tachado, corregido, rayado, fuera de su casilla o no se lee bien, descríbelo corto en español (ej. "set 2: el 7 puede ser 1"); si no, null.
 Un círculo con una cruz, un visto o un rayado fuerte cuenta como relleno; uno tachado para anularlo no cuenta (anótalo en duda).
-No inventes ni corrijas: copia lo que está escrito, aunque no cuadre. jugadores = los nombres de la lista de arriba si la hay, si no los de los partidos sin repetir.`;
+No inventes ni corrijas: copia lo que está escrito, aunque no cuadre. grupo y mesa: null si no aparecen. jugadores: lista vacía.`;
 
 type Side = "izq" | "der" | null;
 
