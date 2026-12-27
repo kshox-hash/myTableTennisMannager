@@ -3,7 +3,7 @@ import { z } from "zod";
 import { asyncHandler } from "../middlewares/wrap_async_middleware";
 import { authRequired } from "../middlewares/auth_required_middleware";
 import DB from "../db/db_configuration";
-import { scanConfigured, scanSheet } from "./sheet_scan";
+import { scanConfigured, scanErrorMessage, scanSheet, type SheetScan } from "./sheet_scan";
 
 // Escáner de hojas de grupo: por ahora solo para estas cuentas (sin importar el rol).
 export const SCAN_EMAILS = ["josepenacurihual@gmail.com"];
@@ -36,7 +36,16 @@ router.post(
     }
     const body = scanSchema.parse(req.body);
     const t0 = Date.now();
-    const data = await scanSheet(body.image, body.mediaType);
+    let data: SheetScan;
+    try {
+      data = await scanSheet(body.image, body.mediaType);
+    } catch (e) {
+      const message = scanErrorMessage(e);
+      if (!message) throw e;
+      console.error("[scan-sheet]", e);
+      res.status(502).json({ ok: false, message });
+      return;
+    }
     res.json({ ok: true, data, ms: Date.now() - t0 });
   })
 );

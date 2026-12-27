@@ -52,6 +52,8 @@ const SCHEMA = {
 const PROMPT = `Esta es la foto de la zona de partidos de una hoja de grupo de un torneo de tenis de mesa, llenada a mano. Puede venir girada o con sombra. Los jugadores van solo por número (los nombres no salen en la foto).
 Hay hasta 6 bloques "PARTIDO N" (algunos lugares pueden estar vacíos); debajo de ese título dice "a v/s b". Cada bloque tiene una fila por set (3, 5 o 7): el círculo "GANA a" a la izquierda, el número del set al centro, el círculo "GANA b" a la derecha y, al final de la fila, dos cajitas de "PUNTOS DEL QUE PERDIÓ". Después viene una fila marcada con "X" ("NO VINO O SE RETIRÓ") con un círculo por jugador, y al final una línea "GANA EL" donde el árbitro puede escribir a mano el número del ganador.
 
+Devuelve TODOS los bloques impresos, también los que están sin llenar (sets vacío, no_jugo "ninguno", duda null). Si en la foto sale más de una hoja, devuelve los bloques de todas aunque se repita el número.
+
 Lee cada partido:
 - izq / der: los números impresos en "a v/s b" (izq = a, der = b), como texto.
 - numero: el N impreso en "PARTIDO N".
@@ -59,9 +61,9 @@ Lee cada partido:
   - gana: el lado cuyo círculo está relleno; "ambos" si están rellenos los dos; "ninguno" si ninguno.
   - perdedor: los puntos escritos en las cajitas como un número (cajita izquierda vacía = número de un dígito; "0" es un número válido). null si están vacías o no se leen.
 - no_jugo: el lado cuyo círculo de la fila "X" (NO VINO O SE RETIRÓ) está relleno; "ambos" o "ninguno" igual que arriba.
-- duda: si el número escrito en "GANA EL" no coincide con los círculos, dilo (ej. "GANA EL dice 4 pero los círculos dan al 1"). Si algo está tachado, corregido, rayado, fuera de su casilla o no se lee bien, descríbelo corto en español (ej. "set 2: el 7 puede ser 1"); si no, null.
+- duda: si el número escrito en "GANA EL" no coincide con los círculos, dilo (ej. "GANA EL dice 4 pero los círculos dan al 1"); si escribieron "GANA EL" pero no hay ningún círculo marcado, dilo también. Si algo está tachado, corregido, rayado, fuera de su casilla o no se lee bien, descríbelo corto en español (ej. "set 2: el 7 puede ser 1"); si no, null.
 Un círculo con una cruz, un visto o un rayado fuerte cuenta como relleno; uno tachado para anularlo no cuenta (anótalo en duda).
-No inventes ni corrijas: copia lo que está escrito, aunque no cuadre. grupo y mesa: null si no aparecen. jugadores: lista vacía.`;
+No inventes ni corrijas: copia lo que está escrito, aunque no cuadre. grupo: lo impreso después de "GRUPO" arriba de la zona (sin la mesa); mesa: el número después de "MESA"; null si no aparecen. jugadores: lista vacía.`;
 
 type Side = "izq" | "der" | null;
 
@@ -125,10 +127,13 @@ export function resolveScan(raw: RawScan): SheetScan {
       const no = p.no_jugo === "ninguno" ? null : p.no_jugo;
       if (no === "ambos") {
         // Doble W.O.: nadie gana.
+        dudas.splice(p.duda ? 1 : 0);
       } else if (no) {
         gana = no === "izq" ? "der" : "izq";
+        // Se retiró a mitad de partido: es normal que un set quede incompleto.
+        dudas.splice(p.duda ? 1 : 0);
       } else if (!sets.length) {
-        dudas.push("Sin anotar");
+        if (!dudas.length) dudas.push("Sin anotar");
       } else if (wi === wd) {
         dudas.push(`Quedó ${wi} - ${wd} en sets: nadie ganó el partido`);
       } else {
@@ -142,6 +147,23 @@ export function resolveScan(raw: RawScan): SheetScan {
       };
     }),
   };
+}
+
+/** Falla de lectura con un mensaje que se puede mostrar tal cual. */
+export class ScanError extends Error {}
+
+/** Error de la IA → qué decirle a la mesa. null = no es de la IA. */
+export function scanErrorMessage(e: unknown): string | null {
+  if (e instanceof ScanError) return e.message;
+  if (e instanceof SyntaxError) return "La IA respondió algo que no se entiende. Saca la foto de nuevo.";
+  if (e instanceof Anthropic.APIConnectionError) return "No se pudo conectar con la IA. Inténtalo de nuevo.";
+  if (e instanceof Anthropic.APIError) {
+    if (/credit balance/i.test(e.message)) return "Se acabó el saldo de la cuenta de IA.";
+    if (e.status === 401 || e.status === 403) return "La clave de la IA no es válida.";
+    if (e.status === 429 || (e.status ?? 0) >= 500) return "La IA está ocupada. Espera unos segundos e inténtalo de nuevo.";
+    return "La IA no pudo leer esta foto. Saca otra.";
+  }
+  return null;
 }
 
 let client: Anthropic | null = null;
@@ -164,8 +186,8 @@ export async function scanSheet(imageBase64: string, mediaType: "image/jpeg" | "
       ],
     }],
   });
-  if (res.stop_reason === "refusal") throw new Error("La IA no quiso leer la imagen");
-  if (res.stop_reason === "max_tokens") throw new Error("La respuesta quedó cortada");
+  if (res.stop_reason === "refusal") throw new ScanError("La IA no quiso leer la imagen. Saca otra foto.");
+  if (res.stop_reason === "max_tokens") throw new ScanError("La lectura quedó cortada. Saca la foto de nuevo.");
   const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
   return resolveScan(JSON.parse(text) as RawScan);
 }
