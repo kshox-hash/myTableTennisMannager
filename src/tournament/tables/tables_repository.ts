@@ -17,11 +17,19 @@ export type TableMatch = {
   player2_id:    string | null;
   player1_name:  string | null;
   player2_name:  string | null;
+  /** Club con el que juega esta categoría (o el de su perfil). */
+  player1_club?: string | null;
+  player2_club?: string | null;
   table_number:  number;
   called_out_of_order?: boolean;
   /** Sets anotados hasta ahora (marcador en vivo); null si no ha empezado. */
   set_scores?: { p1: number; p2: number }[] | null;
 };
+
+// Club del jugador en la categoría: el elegido al inscribirse o, si no, el de su perfil.
+const clubSql = (match: "gm" | "bm", n: 1 | 2) => `(SELECT c.name FROM clubs c WHERE c.id_club = COALESCE(
+             (SELECT e.club_override FROM enrollments e WHERE e.id_user = ${match}.player${n}_id AND e.id_category = tc.id_category LIMIT 1),
+             u${n}.id_club)) AS player${n}_club`;
 
 export type TableStatus = {
   table_number: number;
@@ -143,7 +151,9 @@ export class TablesRepository {
            gm.set_scores,
            gm.player1_id, gm.player2_id, gm.referee_id,
            COALESCE(NULLIF(TRIM(u1.first_name || ' ' || u1.last_name), ''), 'Jugador sin nombre') AS player1_name,
-           COALESCE(NULLIF(TRIM(u2.first_name || ' ' || u2.last_name), ''), 'Jugador sin nombre') AS player2_name
+           COALESCE(NULLIF(TRIM(u2.first_name || ' ' || u2.last_name), ''), 'Jugador sin nombre') AS player2_name,
+           ${clubSql("gm", 1)},
+           ${clubSql("gm", 2)}
          FROM group_matches gm
          JOIN category_groups cg  ON cg.id_group    = gm.id_group
          JOIN tournament_categories tc ON tc.id_category = cg.id_category
@@ -166,7 +176,9 @@ export class TablesRepository {
            bm.set_scores,
            bm.player1_id, bm.player2_id, bm.referee_id,
            COALESCE(NULLIF(TRIM(u1.first_name || ' ' || u1.last_name), ''), 'Jugador sin nombre') AS player1_name,
-           COALESCE(NULLIF(TRIM(u2.first_name || ' ' || u2.last_name), ''), 'Jugador sin nombre') AS player2_name
+           COALESCE(NULLIF(TRIM(u2.first_name || ' ' || u2.last_name), ''), 'Jugador sin nombre') AS player2_name,
+           ${clubSql("bm", 1)},
+           ${clubSql("bm", 2)}
          FROM bracket_matches bm
          JOIN tournament_categories tc ON tc.id_category = bm.id_category
          LEFT JOIN users u1 ON u1.id_user = bm.player1_id
