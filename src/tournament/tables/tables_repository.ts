@@ -20,6 +20,9 @@ export type TableMatch = {
   /** Club con el que juega esta categoría (o el de su perfil). */
   player1_club?: string | null;
   player2_club?: string | null;
+  /** Partido de grupo: el grupo y todos sus jugadores (la tele llama al grupo completo). */
+  id_group?: string | null;
+  group_players?: { name: string; club: string | null }[] | null;
   table_number:  number;
   called_out_of_order?: boolean;
   /** Sets anotados hasta ahora (marcador en vivo); null si no ha empezado. */
@@ -30,6 +33,16 @@ export type TableMatch = {
 const clubSql = (match: "gm" | "bm", n: 1 | 2) => `(SELECT c.name FROM clubs c WHERE c.id_club = COALESCE(
              (SELECT e.club_override FROM enrollments e WHERE e.id_user = ${match}.player${n}_id AND e.id_category = tc.id_category LIMIT 1),
              u${n}.id_club)) AS player${n}_club`;
+
+// Todos los jugadores del grupo, en el orden del grupo.
+const groupPlayersSql = `(SELECT json_agg(json_build_object(
+               'name', COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), 'Jugador sin nombre'),
+               'club', c.name) ORDER BY m.group_position NULLS LAST, m.seed NULLS LAST, u.last_name)
+             FROM group_members m
+             JOIN users u ON u.id_user = m.id_user
+             LEFT JOIN enrollments e ON e.id_user = m.id_user AND e.id_category = cg.id_category
+             LEFT JOIN clubs c ON c.id_club = COALESCE(e.club_override, u.id_club)
+             WHERE m.id_group = cg.id_group) AS group_players`;
 
 export type TableStatus = {
   table_number: number;
@@ -153,7 +166,9 @@ export class TablesRepository {
            COALESCE(NULLIF(TRIM(u1.first_name || ' ' || u1.last_name), ''), 'Jugador sin nombre') AS player1_name,
            COALESCE(NULLIF(TRIM(u2.first_name || ' ' || u2.last_name), ''), 'Jugador sin nombre') AS player2_name,
            ${clubSql("gm", 1)},
-           ${clubSql("gm", 2)}
+           ${clubSql("gm", 2)},
+           cg.id_group,
+           ${groupPlayersSql}
          FROM group_matches gm
          JOIN category_groups cg  ON cg.id_group    = gm.id_group
          JOIN tournament_categories tc ON tc.id_category = cg.id_category
