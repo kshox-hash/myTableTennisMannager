@@ -21,6 +21,8 @@ export type UserProfileDB = {
   owned_club_id: string | null;
   owned_club_name: string | null;
   birth_date: string | null;
+  /** Cuenta de Google sin fecha de nacimiento: la web pide completar la ficha. */
+  needs_birth_date?: boolean;
   country: string | null;
   region: string | null;
   category: string | null;

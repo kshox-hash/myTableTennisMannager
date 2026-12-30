@@ -166,6 +166,8 @@ export class UserRepository {
         owned.id_club AS owned_club_id,
         owned.name AS owned_club_name,
         u.birth_date::text,
+        -- Google no entrega la edad: sin fecha no se sabe si necesita apoderado.
+        (r.name = 'player' AND u.google_sub IS NOT NULL AND u.birth_date IS NULL) AS needs_birth_date,
         u.country,
         u.region,
         u.category,
