@@ -1,6 +1,7 @@
 import { Router } from "express";
 import DB from "../db/db_configuration";
 import { sendPush } from "./push";
+import { publicNameOf } from "../core/http/name_privacy";
 import { authRequired } from "../middlewares/auth_required_middleware";
 import { asyncHandler } from "../middlewares/wrap_async_middleware";
 
@@ -101,16 +102,8 @@ export async function followersBracketReady(idCategory: string): Promise<void> {
 export async function followersChampion(idCategory: string, championId: string | null): Promise<void> {
   const c = await categoryInfo(idCategory).catch(() => null);
   if (!c) return;
-  let name: string | null = null;
-  if (championId) {
-    const u = await pool()
-      .query<{ name: string }>(
-        `SELECT TRIM(CONCAT_WS(' ', first_name, last_name)) AS name FROM users WHERE id_user = $1`,
-        [championId]
-      )
-      .catch(() => null);
-    name = u?.rows[0]?.name || null;
-  }
+  // Los seguidores no juegan el campeonato: el nombre va como lo ve el público.
+  const name = championId ? await publicNameOf(championId).catch(() => null) : null;
   await notifyFollowers({
     idTournament: c.id_tournament,
     idCategory,

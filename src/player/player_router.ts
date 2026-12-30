@@ -1,3 +1,4 @@
+import { canSeePlayer } from "../core/http/name_privacy";
 import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../middlewares/wrap_async_middleware";
@@ -184,6 +185,7 @@ router.get(
   authRequired,
   requireRole(["admin", "player"]),
   asyncHandler(async (req, res) => {
+    if (!(await canSeePlayer(req, req.params.id_user))) return res.json({ ok: true, data: [] }); // perfil privado
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
     const offset = req.query.offset ? parseInt(req.query.offset as string, 10) || 0 : 0;
     const t = typeof req.query.tournament === "string" ? req.query.tournament : "";
@@ -201,6 +203,7 @@ router.get(
   authRequired,
   requireRole(["admin", "player"]),
   asyncHandler(async (req, res) => {
+    if (!(await canSeePlayer(req, req.params.id_user))) return res.json({ ok: true, data: [] }); // perfil privado
     const data = await repo.getPlayerAchievements(req.params.id_user);
     return res.json({ ok: true, data });
   })

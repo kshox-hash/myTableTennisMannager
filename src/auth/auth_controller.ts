@@ -159,7 +159,7 @@ export class AuthController {
     if (!row) return res.status(404).json({ ok: false, message: GUARDIAN_LINK_INVALID });
     const done =
       req.body.decision === "approve"
-        ? await approveConsent(row, token)
+        ? await approveConsent(row, token, req.body.public_profile === true)
         : (await new UserService(new UserRepository()).deleteAccount(row.id_user)).ok;
     if (!done) return res.status(404).json({ ok: false, message: GUARDIAN_LINK_INVALID });
     return res.json({ ok: true, data: { decision: req.body.decision } });

@@ -5,6 +5,7 @@ import cors from "cors";
 import compression from "compression";
 import { requestMonitor } from "./core/health/system_monitor";
 import { clearSharedCacheOnWrite } from "./core/http/shared_cache";
+import { namePrivacy } from "./core/http/name_privacy";
 import { writeGate } from "./middlewares/write_gate";
 
 export default (app : express.Express) => {
@@ -90,6 +91,8 @@ export default (app : express.Express) => {
         },
     }));
     app.use(helmet());
+    // Nombre corto y sin foto para los jugadores con perfil privado (ver name_privacy).
+    app.use(namePrivacy);
     // Turno para enlazar cuentas (ver write_gate).
     app.use(writeGate);
 }

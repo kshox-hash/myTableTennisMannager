@@ -126,6 +126,7 @@ const INCREMENTAL = [
   "118_polls.sql",
   "119_trial_closed_demo.sql",
   "120_guardian_consent.sql",
+  "121_public_profile.sql",
 ];
 
 export async function runMigrations(): Promise<void> {

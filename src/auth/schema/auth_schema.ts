@@ -43,6 +43,8 @@ export const guardianResendSchema = z.object({
 
 export const guardianDecisionSchema = z.object({
   decision: z.enum(["approve", "reject"]),
+  // El apoderado permite que el perfil sea público (por defecto, privado).
+  public_profile: z.boolean().optional(),
 });
 
 export const signInSchema = z.object({

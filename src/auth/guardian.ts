@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import jwt from "jsonwebtoken";
 import DB from "../db/db_configuration";
 import { sendMail } from "../core/mailer";
+import { forgetPerson } from "../core/http/name_privacy";
 import { BRAND, WEB_URL, callout, emailLayout, esc, p } from "../emails/layout";
 
 // Permiso del apoderado para menores de 14 años (ver 120_guardian_consent.sql).
@@ -164,17 +165,18 @@ export async function findConsent(token: string): Promise<ConsentRow | null> {
   return res.rows[0] ?? null;
 }
 
-export async function approveConsent(row: ConsentRow, token: string): Promise<boolean> {
+export async function approveConsent(row: ConsentRow, token: string, publicProfile = false): Promise<boolean> {
   // Las dos tablas en una sola orden: la constancia y el estado van juntos.
   const res = await DB.getPool().query(
     `WITH g AS (
        UPDATE guardian_consents SET approved_at = NOW(), token_hash = NULL
         WHERE token_hash = $1 RETURNING id_user
      )
-     UPDATE users u SET guardian_status = 'approved' FROM g WHERE u.id_user = g.id_user`,
-    [hash(token)]
+     UPDATE users u SET guardian_status = 'approved', public_profile = $2 FROM g WHERE u.id_user = g.id_user`,
+    [hash(token), publicProfile]
   );
   if (!res.rowCount) return false;
+  forgetPerson();
   void sendMail(
     row.email,
     "Tu cuenta de MYTTM ya está autorizada",

@@ -1,3 +1,4 @@
+import { forgetPerson } from "../core/http/name_privacy";
 import { UserRepository } from "./user_repository";
 import type { UserProfileDB, PlayerStatsDB, UserSearchRow, UserLookupRow, PlayerFindRow } from "./dto/user_dto";
 import type { UpdateProfileDTO, QuickCreatePlayerDTO } from "./schema/user_schema";
@@ -81,7 +82,7 @@ export class UserService {
     id_user: string,
     input: UpdateProfileDTO
   ): Promise<
-    Result<UserProfileDB | { guardian: GuardianPending }, "USER_NOT_FOUND" | "GUARDIAN_REQUIRED" | "GUARDIAN_SAME_EMAIL">
+    Result<UserProfileDB | { guardian: GuardianPending }, "USER_NOT_FOUND" | "GUARDIAN_REQUIRED" | "GUARDIAN_SAME_EMAIL" | "PUBLIC_PROFILE_MINOR">
   > {
     // Pasa a tener menos de 14 con este cambio (ficha nueva de Google o fecha
     // corregida): necesita el permiso del apoderado. Las cuentas que ya tenían
@@ -92,10 +93,17 @@ export class UserService {
       askGuardian = !!g && g.role === "player" && g.guardian_status === null && !needsGuardian(g.birth_date);
       if (askGuardian && !input.guardian_email) return fail("GUARDIAN_REQUIRED");
       if (askGuardian && input.guardian_email === g!.email.toLowerCase()) return fail("GUARDIAN_SAME_EMAIL");
+      // El perfil público de un menor de 14 lo decide el apoderado.
+      if (askGuardian) input = { ...input, public_profile: false };
+    }
+    if (input.public_profile) {
+      const g = await this.repo.guardianInfo(id_user);
+      if (g && !g.public_profile && needsGuardian(input.birth_date ?? g.birth_date)) return fail("PUBLIC_PROFILE_MINOR");
     }
 
     const user = await this.repo.updateProfile(id_user, input);
     if (!user) return fail("USER_NOT_FOUND");
+    forgetPerson();
     if (askGuardian) return ok({ guardian: await requestGuardian(id_user, input.guardian_email!) });
     return ok(user);
   }

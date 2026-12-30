@@ -51,6 +51,7 @@ export type UserProfileDB = {
   // en su página pública de organizador ("Comunidad") — false por defecto,
   // no cambia nada para quien no lo prende a propósito.
   public_ranking_enabled: boolean;
+  public_profile: boolean;
 };
 
 export type UserSearchRow = {

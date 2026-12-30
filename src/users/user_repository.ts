@@ -44,8 +44,8 @@ export class UserRepository {
   }
 
   async guardianInfo(id_user: string) {
-    const res = await this.pool.query<{ email: string; role: string; birth_date: string | null; guardian_status: string | null }>(
-      `SELECT u.email, r.name AS role, TO_CHAR(u.birth_date, 'YYYY-MM-DD') AS birth_date, u.guardian_status
+    const res = await this.pool.query<{ email: string; role: string; birth_date: string | null; guardian_status: string | null; public_profile: boolean }>(
+      `SELECT u.email, r.name AS role, TO_CHAR(u.birth_date, 'YYYY-MM-DD') AS birth_date, u.guardian_status, u.public_profile
          FROM users u JOIN roles r ON r.id_role = u.id_role WHERE u.id_user = $1`,
       [id_user]
     );
@@ -77,7 +77,8 @@ export class UserRepository {
          doc_color_primary      = CASE WHEN $18 THEN $19 ELSE doc_color_primary END,
          doc_color_accent       = CASE WHEN $20 THEN $21 ELSE doc_color_accent END,
          forehand_rubber        = CASE WHEN $22 THEN $23 ELSE forehand_rubber END,
-         backhand_rubber        = CASE WHEN $24 THEN $25 ELSE backhand_rubber END
+         backhand_rubber        = CASE WHEN $24 THEN $25 ELSE backhand_rubber END,
+         public_profile         = COALESCE($26, public_profile)
        WHERE id_user = $11`,
       [
         input.first_name ?? null,
@@ -98,6 +99,7 @@ export class UserRepository {
         input.doc_color_accent !== undefined, input.doc_color_accent ?? null,
         input.forehand_rubber !== undefined, input.forehand_rubber ?? null,
         input.backhand_rubber !== undefined, input.backhand_rubber ?? null,
+        input.public_profile ?? null,
       ]
     );
 
@@ -181,7 +183,8 @@ export class UserRepository {
         u.organizer_avatar_url,
         u.avatar_frame,
         u.avatar_frames_owned,
-        u.public_ranking_enabled
+        u.public_ranking_enabled,
+        u.public_profile
       FROM users u
       JOIN roles r ON r.id_role = u.id_role
       LEFT JOIN clubs cl ON cl.id_club = u.id_club
@@ -381,6 +384,7 @@ export class UserRepository {
            backhand_rubber = NULL,
            id_club = NULL,
            public_ranking_enabled = FALSE,
+           public_profile = FALSE,
            guardian_status = NULL,
            deleted_at = NOW()
          WHERE id_user = $1 AND deleted_at IS NULL`,

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import zlib from "zlib";
 import type { NextFunction, Request, Response } from "express";
+import { privacyCacheKey } from "./name_privacy";
 
 // Respuesta compartida por unos segundos para las lecturas que no dependen de
 // quién las pide (páginas públicas de un campeonato, partidos de un torneo).
@@ -58,7 +59,7 @@ function replay(req: Request, res: Response, e: Entry) {
 export function sharedCache(ttlMs: number | ((req: Request) => number)) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== "GET" || process.env.SHARED_CACHE === "0") return next();
-    const key = req.originalUrl;
+    const key = req.originalUrl + privacyCacheKey(req);
     const ttl = typeof ttlMs === "function" ? ttlMs(req) : ttlMs;
     const now = Date.now();
     sweep(now);
