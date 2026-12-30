@@ -1,3 +1,4 @@
+import type { GuardianPending } from "../guardian";
 import type { EffectiveRole } from "../../core/constants/roles";
 
 export const ERRORS = {
@@ -14,11 +15,17 @@ export const ERRORS = {
   // Recuperar contraseña: código mal escrito, o vencido / sin intentos.
   RESET_CODE_INVALID: "RESET_CODE_INVALID",
   RESET_CODE_EXPIRED: "RESET_CODE_EXPIRED",
+  // Menor de 14: falta el correo del apoderado, o es el mismo de la cuenta.
+  GUARDIAN_REQUIRED: "GUARDIAN_REQUIRED",
+  GUARDIAN_SAME_EMAIL: "GUARDIAN_SAME_EMAIL",
 } as const;
 
 export type AuthError = typeof ERRORS[keyof typeof ERRORS];
 
 export type UserRole = "admin" | "player";
+
+// Cuenta de un menor de 14 a la espera de su apoderado: no se entrega sesión.
+export type AuthPending = { guardian: GuardianPending };
 
 export type AuthSuccess = {
   token: string;
@@ -52,6 +59,7 @@ export type CreateUserInput = {
   country?: string;
   region?: string;
   category?: string;
+  guardian_status?: "pending";
 };
 
 export type UserCreatedDB = {

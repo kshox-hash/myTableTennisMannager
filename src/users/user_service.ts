@@ -2,6 +2,7 @@ import { UserRepository } from "./user_repository";
 import type { UserProfileDB, PlayerStatsDB, UserSearchRow, UserLookupRow, PlayerFindRow } from "./dto/user_dto";
 import type { UpdateProfileDTO, QuickCreatePlayerDTO } from "./schema/user_schema";
 import { type Result, ok, fail } from "../core/constants/result";
+import { needsGuardian, requestGuardian, type GuardianPending } from "../auth/guardian";
 import {
   r2Configured,
   presignPutUrl,
@@ -79,9 +80,23 @@ export class UserService {
   async updateProfile(
     id_user: string,
     input: UpdateProfileDTO
-  ): Promise<Result<UserProfileDB, "USER_NOT_FOUND">> {
+  ): Promise<
+    Result<UserProfileDB | { guardian: GuardianPending }, "USER_NOT_FOUND" | "GUARDIAN_REQUIRED" | "GUARDIAN_SAME_EMAIL">
+  > {
+    // Pasa a tener menos de 14 con este cambio (ficha nueva de Google o fecha
+    // corregida): necesita el permiso del apoderado. Las cuentas que ya tenían
+    // esa fecha guardada no se bloquean por editar otra cosa.
+    let askGuardian = false;
+    if (needsGuardian(input.birth_date)) {
+      const g = await this.repo.guardianInfo(id_user);
+      askGuardian = !!g && g.role === "player" && g.guardian_status === null && !needsGuardian(g.birth_date);
+      if (askGuardian && !input.guardian_email) return fail("GUARDIAN_REQUIRED");
+      if (askGuardian && input.guardian_email === g!.email.toLowerCase()) return fail("GUARDIAN_SAME_EMAIL");
+    }
+
     const user = await this.repo.updateProfile(id_user, input);
     if (!user) return fail("USER_NOT_FOUND");
+    if (askGuardian) return ok({ guardian: await requestGuardian(id_user, input.guardian_email!) });
     return ok(user);
   }
 
@@ -186,6 +201,7 @@ export class UserService {
       clubName: input.club_name,
       idClub: input.id_club,
       birthDate: input.birth_date,
+      authorized: input.authorized === true,
       addedBy,
     });
     return ok(data);

@@ -54,9 +54,10 @@ export class AuthRepository {
         dominant_hand,
         region,
         forehand_rubber,
-        backhand_rubber
+        backhand_rubber,
+        guardian_status
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       RETURNING id_user, email, created_at;
     `;
 
@@ -75,6 +76,7 @@ export class AuthRepository {
       params.region ?? null,
       params.forehand_rubber ?? null,
       params.backhand_rubber ?? null,
+      params.guardian_status ?? null,
     ];
 
     const res = await this.pool.query<UserCreatedDB>(query, values);

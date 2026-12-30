@@ -7,7 +7,7 @@ import { validateBody } from "../../middlewares/validate_body_middleware";
 import { asyncHandler } from "../../middlewares/wrap_async_middleware";
 import { authRateLimit, passwordResetRateLimit } from "../../middlewares/rate_limit_middleware";
 
-import { signInSchema, signUpSchema, googleAuthSchema, forgotPasswordSchema, resetPasswordSchema } from "../schema/auth_schema";
+import { signInSchema, signUpSchema, googleAuthSchema, forgotPasswordSchema, resetPasswordSchema, guardianResendSchema, guardianDecisionSchema } from "../schema/auth_schema";
 
 const router = Router();
 
@@ -52,6 +52,23 @@ router.post(
   authRateLimit,
   validateBody(resetPasswordSchema),
   asyncHandler(controller.resetPassword)
+);
+
+// PERMISO DEL APODERADO (menores de 14) — reenviar el correo, ver el enlace y decidir
+router.post(
+  "/guardian/resend",
+  passwordResetRateLimit,
+  validateBody(guardianResendSchema),
+  asyncHandler(controller.guardianResend)
+);
+
+router.get("/guardian/:token", authRateLimit, asyncHandler(controller.guardianInfo));
+
+router.post(
+  "/guardian/:token",
+  authRateLimit,
+  validateBody(guardianDecisionSchema),
+  asyncHandler(controller.guardianDecide)
 );
 
 export default router;

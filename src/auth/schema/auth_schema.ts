@@ -31,6 +31,18 @@ export const signUpSchema = z.object({
   country: z.string().trim().max(100).optional(),
   region: z.string().trim().max(40).optional(),
   category: z.string().trim().max(50).optional(),
+  // Correo de la madre, padre o apoderado: obligatorio si tiene menos de 14 años.
+  guardian_email: z.string().trim().toLowerCase().email("Escribe un correo válido para el apoderado").max(150).optional(),
+});
+
+// Reenviar el correo al apoderado (o corregir la dirección).
+export const guardianResendSchema = z.object({
+  ticket: z.string().min(10),
+  guardian_email: z.string().trim().toLowerCase().email("Escribe un correo válido para el apoderado").max(150).optional(),
+});
+
+export const guardianDecisionSchema = z.object({
+  decision: z.enum(["approve", "reject"]),
 });
 
 export const signInSchema = z.object({

@@ -1,4 +1,6 @@
 import type { Request, Response } from "express";
+import { sendGuardianPending } from "../auth/auth_controller";
+import { GUARDIAN_REQUIRED_MESSAGE, GUARDIAN_SAME_EMAIL_MESSAGE } from "../auth/guardian";
 import { UserService } from "./user_service";
 
 export class UserController {
@@ -100,8 +102,15 @@ export class UserController {
   updateMe = async (req: Request, res: Response) => {
     const result = await this.service.updateProfile(req.user!.id_user, req.body);
     if (!result.ok) {
+      if (result.error === "GUARDIAN_REQUIRED") {
+        return res.status(400).json({ ok: false, code: "GUARDIAN_REQUIRED", message: GUARDIAN_REQUIRED_MESSAGE });
+      }
+      if (result.error === "GUARDIAN_SAME_EMAIL") {
+        return res.status(400).json({ ok: false, message: GUARDIAN_SAME_EMAIL_MESSAGE });
+      }
       return res.status(404).json({ ok: false, message: "Usuario no encontrado" });
     }
+    if ("guardian" in result.data) return sendGuardianPending(res, result.data.guardian);
     return res.json({ ok: true, data: result.data });
   };
 

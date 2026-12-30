@@ -1,5 +1,5 @@
 import { OAuth2Client } from "google-auth-library";
-import { ERRORS, type AuthError, type AuthSuccess } from "../auth/dto/auth_dto";
+import { ERRORS, type AuthError, type AuthPending, type AuthSuccess } from "../auth/dto/auth_dto";
 import { AuthRepository } from "./auth_repository";
 import type { SignInDTO, SignUpDTO, ResetPasswordDTO } from "./schema/auth_schema";
 import { Result, ok, fail } from "../core/constants/result";
@@ -8,6 +8,7 @@ import { signToken } from "../jwt/jwt";
 import { ROLE_IDS, resolveEffectiveRole } from "../core/constants/roles";
 import { randomInt } from "crypto";
 import { sendMail } from "../core/mailer";
+import { needsGuardian, pendingGuardian, requestGuardian } from "./guardian";
 
 const RESET_CODE_TTL_MS = 15 * 60 * 1000;
 const RESET_MAX_ATTEMPTS = 5;
@@ -21,7 +22,7 @@ const googleClient = googleClientId ? new OAuth2Client(googleClientId) : null;
 export class AuthService {
   constructor(private repo: AuthRepository) {}
 
-  async register(input: SignUpDTO): Promise<Result<AuthSuccess, AuthError>> {
+  async register(input: SignUpDTO): Promise<Result<AuthSuccess | AuthPending, AuthError>> {
     const existing = await this.repo.findUserByEmail(input.email);
 
     if (existing) {
@@ -33,6 +34,12 @@ export class AuthService {
       if (!expected || input.admin_secret !== expected) {
         return fail<AuthError>(ERRORS.INVALID_ADMIN_SECRET);
       }
+    }
+
+    const minor = input.role !== "admin" && needsGuardian(input.birth_date);
+    if (minor) {
+      if (!input.guardian_email) return fail<AuthError>(ERRORS.GUARDIAN_REQUIRED);
+      if (input.guardian_email === input.email) return fail<AuthError>(ERRORS.GUARDIAN_SAME_EMAIL);
     }
 
     const password_hash = await hashPassword(input.password);
@@ -55,7 +62,10 @@ export class AuthService {
       country: input.country,
       region: input.region,
       category: input.category,
+      guardian_status: minor ? "pending" : undefined,
     });
+
+    if (minor) return ok<AuthPending>({ guardian: await requestGuardian(userCreated.id_user, input.guardian_email!) });
 
     const effectiveRole = resolveEffectiveRole(userCreated.email, role);
     const token = signToken({ id_user: userCreated.id_user, role: effectiveRole });
@@ -70,7 +80,7 @@ export class AuthService {
     });
   }
 
-  async login(input: SignInDTO): Promise<Result<AuthSuccess, AuthError>> {
+  async login(input: SignInDTO): Promise<Result<AuthSuccess | AuthPending, AuthError>> {
     const user = await this.repo.findUserByEmail(input.email);
 
     if (!user) {
@@ -92,6 +102,9 @@ export class AuthService {
     if (!isPasswordValid) {
       return fail<AuthError>(ERRORS.INVALID_CREDENTIALS);
     }
+
+    const guardian = await pendingGuardian(user.id_user);
+    if (guardian) return ok<AuthPending>({ guardian });
 
     const effectiveRole = resolveEffectiveRole(user.email, user.role);
     const token = signToken({ id_user: user.id_user, role: effectiveRole });
@@ -118,7 +131,7 @@ export class AuthService {
   //      nombre/apellido/foto que vengan del token.
   // profile_incomplete avisa al frontend si hace falta mandar a completar
   // género/club/etc. (Google no lo pregunta, así que se completa aparte).
-  async loginWithGoogle(idToken: string): Promise<Result<AuthSuccess, AuthError>> {
+  async loginWithGoogle(idToken: string): Promise<Result<AuthSuccess | AuthPending, AuthError>> {
     if (!googleClient) {
       return fail<AuthError>(ERRORS.GOOGLE_TOKEN_INVALID);
     }
@@ -158,6 +171,9 @@ export class AuthService {
         });
       }
     }
+
+    const guardian = await pendingGuardian(profile.id_user);
+    if (guardian) return ok<AuthPending>({ guardian });
 
     const effectiveRole = resolveEffectiveRole(profile.email, profile.role);
     const token = signToken({ id_user: profile.id_user, role: effectiveRole });
@@ -201,7 +217,7 @@ export class AuthService {
     );
   }
 
-  async resetPassword(input: ResetPasswordDTO): Promise<Result<AuthSuccess, AuthError>> {
+  async resetPassword(input: ResetPasswordDTO): Promise<Result<AuthSuccess | AuthPending, AuthError>> {
     const user = await this.repo.findUserByEmail(input.email);
     if (!user) return fail<AuthError>(ERRORS.RESET_CODE_INVALID);
 
@@ -217,6 +233,9 @@ export class AuthService {
     }
 
     await this.repo.setPasswordAndClearCode(user.id_user, await hashPassword(input.password));
+
+    const guardian = await pendingGuardian(user.id_user);
+    if (guardian) return ok<AuthPending>({ guardian });
 
     // Entra directo con la contraseña nueva (sin volver a tipearla).
     const effectiveRole = resolveEffectiveRole(user.email, user.role);

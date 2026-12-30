@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { resolveEffectiveRole, type DbRole, type EffectiveRole } from "../core/constants/roles";
 import DB from "../db/db_configuration";
+import { GUARDIAN_PENDING_MESSAGE } from "../auth/guardian";
 
 export interface AuthPayload {
   id_user: string;
@@ -17,7 +18,7 @@ declare global {
 }
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-type UserRow = { email: string; role: DbRole };
+type UserRow = { email: string; role: DbRole; guardian_status: string | null };
 const USER_CHECK_MS = 10_000;
 const userCheck = new Map<string, { at: number; row: UserRow }>();
 
@@ -78,7 +79,7 @@ export function authRequired(req: Request, res: Response, next: NextFunction) {
       ? Promise.resolve(known.row)
       : DB.getPool()
     .query<UserRow>(
-      `SELECT u.email, r.name AS role
+      `SELECT u.email, u.guardian_status, r.name AS role
        FROM users u JOIN roles r ON r.id_role = u.id_role
        WHERE u.id_user = $1 AND u.deleted_at IS NULL`,
       [req.user!.id_user]
@@ -98,6 +99,11 @@ export function authRequired(req: Request, res: Response, next: NextFunction) {
           code: "SESSION_INVALID",
           message: "Tu sesión ya no es válida. Vuelve a iniciar sesión.",
         });
+      }
+      // Menor de 14 sin permiso del apoderado: la sesión no sirve (al volver a
+      // iniciar sesión se le explica y puede reenviar el correo).
+      if (row.guardian_status === "pending") {
+        return res.status(401).json({ ok: false, code: "SESSION_INVALID", message: GUARDIAN_PENDING_MESSAGE });
       }
       req.user!.role = resolveEffectiveRole(row.email, row.role);
       return next();

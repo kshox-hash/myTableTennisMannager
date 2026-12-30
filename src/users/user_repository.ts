@@ -43,6 +43,15 @@ export class UserRepository {
     return existing.rows[0]?.id_club ?? null;
   }
 
+  async guardianInfo(id_user: string) {
+    const res = await this.pool.query<{ email: string; role: string; birth_date: string | null; guardian_status: string | null }>(
+      `SELECT u.email, r.name AS role, TO_CHAR(u.birth_date, 'YYYY-MM-DD') AS birth_date, u.guardian_status
+         FROM users u JOIN roles r ON r.id_role = u.id_role WHERE u.id_user = $1`,
+      [id_user]
+    );
+    return res.rows[0] ?? null;
+  }
+
   async updateProfile(id_user: string, input: UpdateProfileDTO): Promise<UserProfileDB | null> {
     let idClub: string | null | undefined = undefined;
     if (input.club_name === null) {
@@ -202,6 +211,7 @@ export class UserRepository {
         -- Las cuentas de árbitro salen en la lista "Mis árbitros", no acá.
         AND r.name <> 'referee'
         AND u.is_team = false
+        AND u.guardian_status IS DISTINCT FROM 'pending'
         AND (
           u.email ILIKE $1
           -- Sin distinguir mayúsculas ni tildes: "caceres" encuentra a "Cáceres".
@@ -227,6 +237,7 @@ export class UserRepository {
        LEFT JOIN clubs cl ON cl.id_club = u.id_club
        WHERE r.name = 'player'
          AND u.is_team = false
+         AND u.guardian_status IS DISTINCT FROM 'pending'
          AND (
            LOWER(u.email) = LOWER($1)
            OR ${foldSql("TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, ''))")} LIKE $3
@@ -248,6 +259,7 @@ export class UserRepository {
        FROM users
        WHERE LOWER(email) = LOWER($1)
          AND is_team = false
+         AND guardian_status IS DISTINCT FROM 'pending'
        LIMIT 1`,
       [email]
     );
@@ -264,6 +276,7 @@ export class UserRepository {
     clubName?: string;
     idClub?: string;
     birthDate?: string;
+    authorized?: boolean;
     addedBy: string;
   }): Promise<UserSearchRow> {
     // En un campeonato el club es de palabra: queda el que el organizador
@@ -290,10 +303,10 @@ export class UserRepository {
       first_name: string | null;
       last_name: string | null;
     }>(
-      `INSERT INTO users (email, password_hash, id_role, first_name, last_name, gender, id_club, birth_date)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO users (email, password_hash, id_role, first_name, last_name, gender, id_club, birth_date, data_authorized_at, data_authorized_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $9::uuid IS NOT NULL THEN NOW() END, $9::uuid)
        RETURNING id_user, email, first_name, last_name`,
-      [email, passwordHash, ROLE_IDS.player, input.firstName, input.lastName ?? null, input.gender ?? null, idClub, input.birthDate ?? null]
+      [email, passwordHash, ROLE_IDS.player, input.firstName, input.lastName ?? null, input.gender ?? null, idClub, input.birthDate ?? null, input.authorized ? input.addedBy : null]
     );
 
     const row = res.rows[0];
@@ -366,6 +379,7 @@ export class UserRepository {
            backhand_rubber = NULL,
            id_club = NULL,
            public_ranking_enabled = FALSE,
+           guardian_status = NULL,
            deleted_at = NOW()
          WHERE id_user = $1 AND deleted_at IS NULL`,
         [id_user]
@@ -374,7 +388,7 @@ export class UserRepository {
         await client.query("ROLLBACK");
         return false;
       }
-      for (const table of ["device_tokens", "notifications", "password_reset_codes"]) {
+      for (const table of ["device_tokens", "notifications", "password_reset_codes", "guardian_consents"]) {
         await client.query(`DELETE FROM ${table} WHERE id_user = $1`, [id_user]);
       }
       await client.query(`DELETE FROM club_join_requests WHERE id_user = $1 AND status = 'pending'`, [id_user]);
