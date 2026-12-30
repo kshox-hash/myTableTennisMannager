@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { isTournamentStaff } from "../middlewares/require_tournament_ownership_middleware";
 import { currentReferee, notifyRefereeAssigned, notifyRefereeRemoved } from "./referee";
 import { BracketsService } from "./brackets_service";
 import { BRACKETS_ERRORS } from "./dto/brackets_dto";
@@ -128,6 +129,15 @@ export class BracketsController {
     if (req.user?.role !== "admin" && req.user?.role !== "superadmin") {
       for (const group of result.data.groups) {
         for (const member of group.members) delete member.attendance;
+      }
+    }
+    // El correo y la edad son solo para el equipo de este campeonato.
+    if (!(await isTournamentStaff(tournamentId, req.user!.id_user))) {
+      for (const group of result.data.groups) {
+        for (const member of group.members) {
+          delete member.email;
+          delete member.age;
+        }
       }
     }
 

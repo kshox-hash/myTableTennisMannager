@@ -50,14 +50,13 @@ export class AuthRepository {
         id_club,
         birth_date,
         country,
-        id_document,
         category,
         dominant_hand,
         region,
         forehand_rubber,
         backhand_rubber
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING id_user, email, created_at;
     `;
 
@@ -71,7 +70,6 @@ export class AuthRepository {
       idClub,
       params.birth_date ?? null,
       params.country ?? null,
-      params.id_document ?? null,
       params.category ?? null,
       params.dominant_hand ?? null,
       params.region ?? null,

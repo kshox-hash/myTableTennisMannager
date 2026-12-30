@@ -54,7 +54,6 @@ export class AuthService {
       birth_date: input.birth_date,
       country: input.country,
       region: input.region,
-      id_document: input.id_document,
       category: input.category,
     });
 

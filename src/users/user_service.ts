@@ -57,18 +57,6 @@ const avatarKey = (id_user: string) => `avatars/${id_user}.webp`;
 // así subir una no pisa la otra.
 const organizerAvatarKey = (id_user: string) => `avatars/${id_user}-organizer.webp`;
 
-function computeAge(birthDate: string | null): number | null {
-  if (!birthDate) return null;
-  const d = new Date(birthDate);
-  if (Number.isNaN(d.getTime())) return null;
-  const today = new Date();
-  let age = today.getFullYear() - d.getFullYear();
-  const hadBirthdayThisYear =
-    today.getMonth() > d.getMonth() || (today.getMonth() === d.getMonth() && today.getDate() >= d.getDate());
-  if (!hadBirthdayThisYear) age -= 1;
-  return age;
-}
-
 export class UserService {
   constructor(private repo: UserRepository) {}
 
@@ -142,11 +130,8 @@ export class UserService {
   // públicas del sitio (sin login), a diferencia de getPublicProfile (que sí
   // exige estar logueado y además trae estadísticas de partidos). Expone
   // solo lo pensado para mostrarse en una tarjeta pública: nombre, club,
-  // mano dominante, país y EDAD calculada acá adentro — nunca la fecha de
-  // nacimiento completa. Encontrado en la auditoría de seguridad: antes
-  // devolvía birth_date tal cual a cualquier visitante anónimo, exponiendo
-  // la fecha exacta de nacimiento de cualquier jugador, incluidos menores
-  // en categorías juveniles. Nada de email tampoco.
+  // mano dominante y país. Nunca la fecha de nacimiento, la edad ni el
+  // email: hay menores de edad (ley 21.719).
   async getPublicCard(id_user: string) {
     const user = await this.repo.findById(id_user);
     if (!user) return fail("USER_NOT_FOUND" as const);
@@ -161,7 +146,6 @@ export class UserService {
       forehand_rubber: user.forehand_rubber,
       backhand_rubber: user.backhand_rubber,
       country: user.country,
-      age: computeAge(user.birth_date),
       avatar_url: user.avatar_url,
       // Marco de regalo que lleva puesto (la ficha lo muestra animado).
       avatar_frame: user.avatar_frame ?? null,

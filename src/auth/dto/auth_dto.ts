@@ -51,7 +51,6 @@ export type CreateUserInput = {
   birth_date?: string;
   country?: string;
   region?: string;
-  id_document?: string;
   category?: string;
 };
 

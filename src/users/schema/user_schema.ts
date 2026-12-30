@@ -18,7 +18,6 @@ export const updateProfileSchema = z
     // Región de Chile (lista oficial, igual que tournaments.region) — filtra
     // "Campeonatos nuevos" del Inicio. null = borrarla.
     region: z.string().trim().max(40).nullable().optional(),
-    id_document: z.string().trim().max(50).nullable().optional(),
     category: z.string().trim().max(50).nullable().optional(),
     dominant_hand: z.enum(["right-handed", "left-handed"]).nullable().optional(),
     forehand_rubber: z.enum(["smooth", "short_pips", "medium_pips", "long_pips", "antispin"]).nullable().optional(),

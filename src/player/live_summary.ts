@@ -28,7 +28,7 @@ export type LiveSummary = {
 const pool = () => DB.getPool();
 
 const name = (alias: string) =>
-  `COALESCE(NULLIF(TRIM(COALESCE(${alias}.first_name, '') || ' ' || COALESCE(${alias}.last_name, '')), ''), ${alias}.email)`;
+  `COALESCE(NULLIF(TRIM(COALESCE(${alias}.first_name, '') || ' ' || COALESCE(${alias}.last_name, '')), ''), 'Jugador')`;
 
 /** "Final", "Semifinal", "Cuartos de final", "Octavos de final" o "Ronda de 32". */
 export function roundLabel(playersInRound: number): string {

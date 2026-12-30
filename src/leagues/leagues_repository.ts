@@ -82,7 +82,7 @@ export type LeagueDetail = {
 // CONCAT (no `||`) porque `NULL || 'x'` = NULL en SQL — un walk-in o un
 // usuario equipo (is_team) solo tiene first_name, así el nombre no se caía
 // al email sintético.
-const NAME_SQL = `COALESCE(NULLIF(TRIM(CONCAT(u.last_name, ' ', u.first_name)), ''), NULLIF(TRIM(u.first_name), ''), u.email)`;
+const NAME_SQL = `COALESCE(NULLIF(TRIM(CONCAT(u.last_name, ' ', u.first_name)), ''), NULLIF(TRIM(u.first_name), ''), 'Jugador')`;
 
 function computePoints(scoring: LeagueScoring, won: number, lost: number): number {
   return scoring === "3-0" ? won * 3 : won * 2 + lost * 1;

@@ -95,7 +95,7 @@ export type BracketPosition = {
 };
 
 const REFEREE_NAME_SQL = (alias: string) =>
-  `(SELECT COALESCE(NULLIF(TRIM(COALESCE(r.first_name, '') || ' ' || COALESCE(r.last_name, '')), ''), r.email)
+  `(SELECT COALESCE(NULLIF(TRIM(COALESCE(r.first_name, '') || ' ' || COALESCE(r.last_name, '')), ''), 'Árbitro')
     FROM users r WHERE r.id_user = ${alias}.referee_id)`;
 
 export type WithdrawalMatch = { id_match: string; player1_id: string; player2_id: string; best_of_sets: number };
@@ -2670,10 +2670,9 @@ export class BracketsRepository {
     const winnerNameRes = await client.query<{
       first_name: string | null;
       last_name: string | null;
-      email: string;
-    }>(`SELECT first_name, last_name, email FROM users WHERE id_user = $1`, [winnerId]);
+    }>(`SELECT first_name, last_name FROM users WHERE id_user = $1`, [winnerId]);
     const w = winnerNameRes.rows[0];
-    const winnerName = w ? [w.first_name, w.last_name].filter(Boolean).join(" ") || w.email : "tu rival";
+    const winnerName = [w?.first_name, w?.last_name].filter(Boolean).join(" ") || "tu rival";
 
     await this.notifications.create(
       {

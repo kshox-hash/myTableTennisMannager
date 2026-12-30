@@ -37,22 +37,6 @@ function formatTimestamp(value: string | Date | null): string | null {
   return new Date(value).toISOString();
 }
 
-// Mismo cálculo que UserService.computeAge (privado, sin exportar) — la
-// vitrina pública del plantel de un club muestra edad, nunca la fecha de
-// nacimiento completa (mismo criterio que getPublicCard, ver auditoría de
-// seguridad referenciada ahí).
-function computeAge(birthDate: string | null): number | null {
-  if (!birthDate) return null;
-  const d = new Date(birthDate);
-  if (Number.isNaN(d.getTime())) return null;
-  const today = new Date();
-  let age = today.getFullYear() - d.getFullYear();
-  const hadBirthdayThisYear =
-    today.getMonth() > d.getMonth() || (today.getMonth() === d.getMonth() && today.getDate() >= d.getDate());
-  if (!hadBirthdayThisYear) age -= 1;
-  return age;
-}
-
 // "No ha empezado" / "En curso" / "Finalizado" / "Cancelado" — mismo
 // cálculo que `statusCase` en el repo (usado ahí para el listado, que trae
 // el estado ya resuelto por SQL); acá en JS porque el detalle de un torneo
@@ -319,7 +303,6 @@ router.get(
                 first_name: m.first_name,
                 last_name: m.last_name,
                 avatar_url: m.avatar_url,
-                age: computeAge(m.birth_date),
                 dominant_hand: m.dominant_hand,
               })),
             }
@@ -365,7 +348,6 @@ router.get(
           first_name: m.first_name,
           last_name: m.last_name,
           avatar_url: m.avatar_url,
-          age: computeAge(m.birth_date),
           dominant_hand: m.dominant_hand,
         })),
         total: organizer.club_member_count,

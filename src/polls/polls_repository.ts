@@ -133,7 +133,7 @@ export async function createPoll(data: NewPoll, createdBy: string): Promise<stri
       const n = await c.query(
         `INSERT INTO poll_options (id_poll, label, id_user, position)
          SELECT $1, name, id_user, (ROW_NUMBER() OVER (ORDER BY name))::int FROM (
-           SELECT DISTINCT u.id_user, COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), u.email) AS name
+           SELECT DISTINCT u.id_user, COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), 'Jugador') AS name
              FROM enrollments e JOIN users u ON u.id_user = e.id_user
             WHERE e.id_tournament = $2 AND e.status = 'active' AND u.deleted_at IS NULL
          ) x`,
@@ -188,7 +188,7 @@ export async function listTournaments(): Promise<{ id_tournament: string; tourna
 /** Inscritos de un campeonato (para sumarlos como opciones). Las parejas de dobles salen con su nombre de pareja. */
 export async function tournamentPlayers(idTournament: string): Promise<{ id_user: string; name: string }[]> {
   const r = await DB.getPool().query<{ id_user: string; name: string }>(
-    `SELECT DISTINCT u.id_user, COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), u.email) AS name
+    `SELECT DISTINCT u.id_user, COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), 'Jugador') AS name
        FROM enrollments e JOIN users u ON u.id_user = e.id_user
       WHERE e.id_tournament = $1 AND e.status = 'active' AND u.deleted_at IS NULL
       ORDER BY name`,

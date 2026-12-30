@@ -12,7 +12,6 @@ export type NextMatch = {
   category_display:string;
   opponent_id:     string | null;
   opponent_name:   string | null;
-  opponent_email:  string | null;
   // Foto del rival (null = sin foto: la app muestra su identicon).
   opponent_avatar_url: string | null;
   // Marco de avatar de regalo que lleva puesto el rival (null = sin marco).
@@ -119,9 +118,8 @@ export class PlayerRepository {
            opp.id_user AS opponent_id,
            COALESCE(
              NULLIF(TRIM(opp.first_name || ' ' || opp.last_name), ''),
-             opp.email
+             'Jugador'
            ) AS opponent_name,
-           opp.email AS opponent_email,
            opp.avatar_url AS opponent_avatar_url,
            opp.avatar_frame AS opponent_avatar_frame,
            oppcl.name AS opponent_club,
@@ -159,9 +157,8 @@ export class PlayerRepository {
            opp.id_user AS opponent_id,
            COALESCE(
              NULLIF(TRIM(opp.first_name || ' ' || opp.last_name), ''),
-             opp.email
+             'Jugador'
            ) AS opponent_name,
-           opp.email AS opponent_email,
            opp.avatar_url AS opponent_avatar_url,
            opp.avatar_frame AS opponent_avatar_frame,
            oppcl.name AS opponent_club,

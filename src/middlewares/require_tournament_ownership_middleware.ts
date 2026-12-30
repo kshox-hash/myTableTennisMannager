@@ -21,6 +21,18 @@ import { captureUndoPoint } from "../activity/undo_history";
 // SOLO LECTURA (para que el invitado pueda ver inscritos/rankings/grupos/
 // llave/mesas/actividad) y en la ruta de guardar el orden de sembrado (la
 // única escritura que el invitado sí puede hacer).
+/** ¿Es del equipo de este campeonato? (dueño, organizador o invitado de solo lectura) */
+export async function isTournamentStaff(idTournament: string, idUser: string): Promise<boolean> {
+  const r = await DB.getPool().query(
+    `SELECT 1 FROM tournaments WHERE id_tournament = $1 AND created_by = $2
+     UNION ALL
+     SELECT 1 FROM tournament_organizers WHERE id_tournament = $1 AND id_user = $2
+     LIMIT 1`,
+    [idTournament, idUser]
+  );
+  return (r.rowCount ?? 0) > 0;
+}
+
 export function requireTournamentOwnership(
   resolveTournamentId: (req: Request) => Promise<string | null> | string | null = (req) =>
     req.params.id_tournament ?? null,

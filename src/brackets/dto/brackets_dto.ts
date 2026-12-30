@@ -97,7 +97,8 @@ export type GroupMemberRow = {
   group_position: number | null;
   first_name: string | null;
   last_name: string | null;
-  email: string;
+  // Solo para el equipo del campeonato (ver getGroups del controller).
+  email?: string;
   avatar_url?: string | null;
   club_name: string | null;
   club_crest_url?: string | null;
