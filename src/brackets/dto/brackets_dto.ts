@@ -181,6 +181,7 @@ export type GroupsPreviewMember = {
   email: string;
   ranking_points: number | null;
   ranking_position: number | null;
+  club_name: string | null;
 };
 
 export type GroupsPreviewMatch = {
@@ -205,6 +206,7 @@ export type GroupsPreviewDirectAdvancePlayer = {
   first_name: string | null;
   last_name: string | null;
   email: string;
+  club_name: string | null;
 };
 
 export type GroupsPreview = {

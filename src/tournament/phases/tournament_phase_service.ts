@@ -192,7 +192,8 @@ export class TournamentPhaseService {
     expectedPlayerIds?: string[],
     splitFours: number[] = [],
     pointsPerSet: 11 | 21 = 11,
-    groupSizeMode?: "normal" | "fours"
+    groupSizeMode?: "normal" | "fours",
+    composition?: string[][]
   ) {
     const cat = await this.repo.getCategoryPhase(id_category);
     if (!cat) return { ok: false as const, error: PHASE_ERRORS.CATEGORY_NOT_FOUND };
@@ -203,7 +204,8 @@ export class TournamentPhaseService {
       id_category,
       { best_of_sets: bestOfSets, points_per_set: pointsPerSet, split_fours: splitFours, group_size_mode: groupSizeMode },
       groupOrder,
-      expectedPlayerIds
+      expectedPlayerIds,
+      composition
     );
     if (!result.ok) {
       // Recuperación: los grupos quedaron creados pero la fase no avanzó

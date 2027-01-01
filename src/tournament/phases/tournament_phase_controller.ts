@@ -53,6 +53,14 @@ function parsePlayerIds(value: unknown): string[] | undefined {
   return parseGroupOrder(value);
 }
 
+// Grupos tal como se ven en Sembrado: un arreglo de id_user por grupo. Que
+// calce con los inscritos lo revisa el service (GROUPS_OUT_OF_DATE).
+function parseComposition(value: unknown): string[][] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const parsed = value.map(parseGroupOrder);
+  return parsed.every((g): g is string[] => g !== undefined) ? parsed : undefined;
+}
+
 // Índices de grupos de 4 a dividir en dos de 2 (body: [0, 2] · query: "0,2").
 function parseSplitFours(value: unknown): number[] {
   const raw = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
@@ -104,6 +112,10 @@ export class TournamentPhaseController {
     const playerIds = parsePlayerIds(req.body.player_ids);
     const splitFours = parseSplitFours(req.body.split_fours);
     const groupSizeMode = parseGroupSizeMode(req.body.group_size_mode);
+    const composition = parseComposition(req.body.groups);
+    if (req.body.groups !== undefined && !composition) {
+      return res.status(400).json({ ok: false, message: "Los grupos que se mandaron a confirmar no son válidos" });
+    }
 
     const result = await this.service.advanceToGroups(
       id_category,
@@ -113,7 +125,8 @@ export class TournamentPhaseController {
       playerIds,
       splitFours,
       pointsPerSet,
-      groupSizeMode
+      groupSizeMode,
+      composition
     );
 
     if (!result.ok) {

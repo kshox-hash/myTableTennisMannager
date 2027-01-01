@@ -103,7 +103,14 @@ type GenerateGroupsOptions = {
   splitFours?: number[];
   /** Categoría Oro (ver silver_category_id): fuerza grupos de 4. */
   preferFours?: boolean;
+  /** Grupos tal como los vio el admin en Sembrado (id_user por grupo, GR-1
+   *  primero). Mandan sobre el reparto automático: no se vuelve a separar por
+   *  club. Quien no aparece pasa directo a la llave (solo si sobraba uno). */
+  composition?: string[][];
 };
+
+/** La composición que mandó el admin no cuadra con los inscritos o con los cupos. */
+export class CompositionMismatchError extends Error {}
 
 /**
  * Normaliza club.
@@ -662,6 +669,35 @@ function buildStandings(group: InternalGroupBucket): GeneratedStanding[] {
 }
 
 /**
+ * Pone a cada jugador en el grupo y el puesto que eligió el admin. Los cupos
+ * por grupo son los del plan; no puede faltar ni repetirse nadie.
+ */
+function applyComposition(
+  buckets: InternalGroupBucket[],
+  composition: string[][],
+  players: CompetitionPlayerInput[],
+  directCount: number
+): { buckets: InternalGroupBucket[]; direct: CompetitionPlayerInput[] } {
+  const byId = new Map(players.map((p) => [p.id_user, p]));
+  const placed = new Set(composition.flat());
+  const fits =
+    composition.length === buckets.length &&
+    composition.every((ids, i) => ids.length === buckets[i].players.length) &&
+    placed.size === composition.flat().length &&
+    [...placed].every((id) => byId.has(id)) &&
+    players.length - placed.size === directCount;
+  if (!fits) throw new CompositionMismatchError("La composición de los grupos no coincide con los inscritos");
+
+  return {
+    buckets: buckets.map((b, i) => ({
+      ...b,
+      players: composition[i].map((id) => byId.get(id) as CompetitionPlayerInput),
+    })),
+    direct: players.filter((p) => !placed.has(p.id_user)),
+  };
+}
+
+/**
  * Función principal para discutir y ajustar con el equipo.
  */
 export function generateGroupsFromPlayers(
@@ -697,7 +733,12 @@ export function generateGroupsFromPlayers(
   const built = options?.singleGroup
     ? { plan: [groupingPlayers.length] as Array<2 | 3 | 4>, source: [0], split: [false] }
     : buildGroupPlan(groupingPlayers.length, options?.splitFours ?? [], preferFours);
-  const buckets = assignPlayersToGroups(groupingPlayers, built.plan);
+  let buckets = assignPlayersToGroups(groupingPlayers, built.plan);
+  if (options?.composition) {
+    const manual = applyComposition(buckets, options.composition, sortedPlayers, directAdvancePlayers.length);
+    buckets = manual.buckets;
+    directAdvancePlayers = manual.direct;
+  }
 
   const groups: GeneratedGroup[] = buckets.map((group, i) => ({
     temp_group_id: group.temp_group_id,

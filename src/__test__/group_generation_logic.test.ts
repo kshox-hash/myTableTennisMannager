@@ -8,6 +8,7 @@ import {
   roundRobinOrder,
   generateGroupsFromPlayers,
   nextManualGroupName,
+  CompositionMismatchError,
   type CompetitionPlayerInput,
 } from "../group_generation_logic";
 
@@ -294,5 +295,63 @@ describe("nextManualGroupName", () => {
     // "GR-9" < "GR-10" numéricamente, pero como string "GR-10" < "GR-9" —
     // confirma que se compara el número extraído, no el string entero.
     expect(nextManualGroupName(["GR-9", "GR-10"])).toBe("GR-11");
+  });
+});
+
+describe("generateGroupsFromPlayers con los grupos que eligió el admin (composition)", () => {
+  // 12 jugadores de 3 clubes: con el reparto automático, cambiar a dos mueve a otros.
+  const players = Array.from({ length: 12 }, (_, i) =>
+    player(`p${i + 1}`, { seed_number: i + 1, club_name: `Club ${(i * i) % 3}` })
+  );
+  const compositionOf = (r: ReturnType<typeof generateGroupsFromPlayers>) =>
+    r.groups.map((g) => r.members.filter((m) => m.temp_group_id === g.temp_group_id).map((m) => m.id_user));
+  const swap = (groups: string[][], a: string, b: string) =>
+    groups.map((g) => g.map((id) => (id === a ? b : id === b ? a : id)));
+
+  it("respeta cada intercambio: nadie más cambia de lugar, aunque junte a dos del mismo club", () => {
+    const shown = compositionOf(generateGroupsFromPlayers(players));
+    for (const a of players) {
+      for (const b of players) {
+        if (a.id_user >= b.id_user) continue;
+        const composition = swap(shown, a.id_user, b.id_user);
+        const r = generateGroupsFromPlayers(players, { composition });
+        expect(compositionOf(r)).toEqual(composition);
+      }
+    }
+  });
+
+  it("los partidos y los puestos salen de la composición", () => {
+    const composition = swap(compositionOf(generateGroupsFromPlayers(players)), "p1", "p12");
+    const r = generateGroupsFromPlayers(players, { composition });
+    const groupOfP12 = r.members.find((m) => m.id_user === "p12")!;
+    expect(groupOfP12.group_position).toBe(1);
+    const rivals = r.matches
+      .filter((m) => m.player1_id === "p12" || m.player2_id === "p12")
+      .map((m) => (m.player1_id === "p12" ? m.player2_id : m.player1_id));
+    expect(rivals.sort()).toEqual(composition[0].filter((id) => id !== "p12").sort());
+  });
+
+  it("grupos de 4 con uno que sobra: se puede cambiar a quien pasa directo", () => {
+    const nine = players.slice(0, 9);
+    const auto = generateGroupsFromPlayers(nine, { preferFours: true });
+    expect(auto.directAdvancePlayers).toEqual(["p9"]);
+    const composition = compositionOf(auto).map((g) => g.map((id) => (id === "p3" ? "p9" : id)));
+    const r = generateGroupsFromPlayers(nine, { preferFours: true, composition });
+    expect(r.directAdvancePlayers).toEqual(["p3"]);
+    expect(compositionOf(r)).toEqual(composition);
+  });
+
+  it("rechaza una composición que no cuadra con los inscritos o los cupos", () => {
+    const ok = compositionOf(generateGroupsFromPlayers(players));
+    const bad = [
+      ok.slice(1), // falta un grupo
+      ok.map((g, i) => (i === 0 ? g.slice(1) : g)), // falta un jugador
+      ok.map((g, i) => (i === 0 ? [ok[1][0], ...g.slice(1)] : g)), // repetido
+      ok.map((g, i) => (i === 0 ? ["otro", ...g.slice(1)] : g)), // no está inscrito
+      [[...ok[0], ok[1][0]], ok[1].slice(1), ...ok.slice(2)], // cupos cambiados
+    ];
+    for (const composition of bad) {
+      expect(() => generateGroupsFromPlayers(players, { composition })).toThrow(CompositionMismatchError);
+    }
   });
 });

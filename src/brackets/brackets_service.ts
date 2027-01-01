@@ -1,4 +1,4 @@
-import { generateGroupsFromPlayers, buildManualGroups } from "../group_generation_logic";
+import { generateGroupsFromPlayers, buildManualGroups, CompositionMismatchError } from "../group_generation_logic";
 import {
   clubSuggestions as computeClubSuggestions,
   type ClubSuggestion,
@@ -136,7 +136,11 @@ export class BracketsService {
     const rankingByUser = new Map(players.map((p) => [p.id_user, p]));
     const rankingFields = (idUser: string) => {
       const p = rankingByUser.get(idUser);
-      return { ranking_points: p?.ranking_points ?? null, ranking_position: p?.ranking_position ?? null };
+      return {
+        ranking_points: p?.ranking_points ?? null,
+        ranking_position: p?.ranking_position ?? null,
+        club_name: p?.club_name ?? null,
+      };
     };
 
     return ok({
@@ -165,6 +169,7 @@ export class BracketsService {
       direct_advance_players: generated.directAdvancePlayers.map((idUser) => ({
         id_user: idUser,
         ...nameFields(idUser),
+        club_name: rankingFields(idUser).club_name,
       })),
     });
   }
@@ -174,7 +179,8 @@ export class BracketsService {
     categoryId: string,
     input: GenerateGroupsInput,
     groupOrder?: GroupOrderInput,
-    expectedPlayerIds?: string[]
+    expectedPlayerIds?: string[],
+    composition?: string[][]
   ): Promise<Result<CategoryGroupsView, BracketsError>> {
     const alreadyExist = await this.repo.groupsExist(tournamentId, categoryId);
     if (alreadyExist) return fail(BRACKETS_ERRORS.GROUPS_ALREADY_EXIST);
@@ -199,13 +205,21 @@ export class BracketsService {
       if (!sameRoster) return fail(BRACKETS_ERRORS.GROUPS_OUT_OF_DATE);
     }
 
-    const generated = generateGroupsFromPlayers(players, {
+    const options = {
       bestOfGroups: input.best_of_sets ?? 3,
       pointsPerSet: pointsFor(input.best_of_sets ?? 3, input.points_per_set),
       singleGroup: await this.repo.isRoundRobinCategory(categoryId),
       splitFours: input.split_fours ?? [],
       preferFours: await this.prefersFours(categoryId, input.group_size_mode),
-    });
+      composition,
+    };
+    let generated: ReturnType<typeof generateGroupsFromPlayers>;
+    try {
+      generated = generateGroupsFromPlayers(players, options);
+    } catch (err) {
+      if (err instanceof CompositionMismatchError) return fail(BRACKETS_ERRORS.GROUPS_OUT_OF_DATE);
+      throw err;
+    }
 
     if (groupOrder) {
       // Orden de juego elegido por el admin — ya se validó arriba que el
