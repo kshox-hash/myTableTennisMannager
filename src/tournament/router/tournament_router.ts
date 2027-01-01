@@ -422,6 +422,66 @@ router.put(
   })
 );
 
+// HORARIO DE GRUPOS Y LLAVE de una categoría: lo que el organizador configura
+// en Fechas y horarios (la web calcula y dibuja; acá solo se guarda).
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const groupScheduleSchema = z
+  .object({
+    // null = lo del campeonato (hora de la categoría, mesas, minutos según sets).
+    start: hhmm.nullable(),
+    tables: z.number().int().min(1).max(200).nullable(),
+    matchMinutes: z.number().min(1).max(600).nullable(),
+    breakMinutes: z.number().min(0).max(1440),
+    photo: z.boolean(),
+    bracketName: z.string().max(60),
+    silverName: z.string().max(60),
+    base: z.string().max(60),
+    overrides: z.record(z.string().regex(/^(r\d{1,3}|break|photo|bracket|silver)[se]$/), hhmm),
+    finals: z
+      .array(
+        z
+          .object({
+            start: hhmm.nullable(),
+            end: z.union([hhmm, z.literal("")]).nullable(),
+            label: z.string().max(40),
+            detail: z.string().max(60),
+            bracket: z.enum(["bracket", "silver"]),
+          })
+          .strict()
+      )
+      .max(40),
+  })
+  .strict();
+router.get(
+  "/admin/tournaments/:id_tournament/categories/:id_category/group-schedule",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(undefined, { allowViewer: true }),
+  asyncHandler(async (req, res) => {
+    const r = await DB.getPool().query(
+      `SELECT group_schedule FROM tournament_categories WHERE id_category = $1 AND id_tournament = $2`,
+      [String(req.params.id_category), String(req.params.id_tournament)]
+    );
+    if (!r.rows[0]) return res.status(404).json({ ok: false, message: "Categoría no encontrada" });
+    return res.json({ ok: true, data: { config: r.rows[0].group_schedule ?? null } });
+  })
+);
+router.put(
+  "/admin/tournaments/:id_tournament/categories/:id_category/group-schedule",
+  authRequired,
+  requireRole("admin"),
+  requireTournamentOwnership(),
+  validateBody(groupScheduleSchema),
+  asyncHandler(async (req, res) => {
+    const r = await DB.getPool().query(
+      `UPDATE tournament_categories SET group_schedule = $1::jsonb WHERE id_category = $2 AND id_tournament = $3`,
+      [JSON.stringify(req.body), String(req.params.id_category), String(req.params.id_tournament)]
+    );
+    if (!r.rowCount) return res.status(404).json({ ok: false, message: "Categoría no encontrada" });
+    return res.json({ ok: true });
+  })
+);
+
 // CANCEL TOURNAMENT (solo el organizador)
 router.post(
   "/admin/tournaments/:id_tournament/cancel",
